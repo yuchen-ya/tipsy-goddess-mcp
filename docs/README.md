@@ -1,6 +1,6 @@
 # 项目文档
 
-[近期更新](../README.md#updates) · [从旧版升级](../README.md#upgrade) · [MCP 协议 v1.2](protocol.md)
+[版本公告](https://github.com/yuchen-ya/tipsy-goddess-mcp/releases) · [从旧版升级](../README.md#upgrade) · [MCP 协议 v1.2](protocol.md)
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |

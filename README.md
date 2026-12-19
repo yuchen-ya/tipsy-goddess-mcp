@@ -15,7 +15,7 @@
 [![Protocol](https://img.shields.io/badge/MCP-Protocol%20v1.2-2d7d6f?style=flat-square)](docs/protocol.md)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20%7C%20AS%20IS-444444?style=flat-square)](LICENSE)
 
-[📌 近期更新](#updates) · [🎬 催眠皮肤与演出](#previews) · [🎲 酒桌操作](#table-controls) · [🚀 安装与升级](#install) · [🛡️ 存档保护](#save-protection) · [🛠️ 开发者与命令行](#developer)
+[📦 版本公告](https://github.com/yuchen-ya/tipsy-goddess-mcp/releases) · [🎬 催眠皮肤与演出](#previews) · [🎲 酒桌操作](#table-controls) · [🚀 安装与升级](#install) · [🛡️ 存档保护](#save-protection) · [🛠️ 开发者与命令行](#developer)
 
 <br/>
 
@@ -26,18 +26,6 @@
 </div>
 
 ---
-
-<a id="updates"></a>
-
-## 📌 近期更新
-
-**从 v2.2 升级？** [更新仓库并重新部署](#upgrade)后，在游戏内按 **F5 → 连接与控制 → 催眠卡皮肤** 即可切换。只更新仓库，游戏目录里的旧脚本和视频不会跟着变。
-
-- **催眠卡**　默认使用动态爱心，也可切回原版漩涡。手牌和判定演出使用同一套皮肤，[成功和失败都有对应动画](#previews)。
-- **「吻我！」和反制**　更新接吻与「呕吐之吻」平分短片。修复播放中途可能被打断的问题，让接吻画面淡到全黑再回到酒桌。
-- **地狱模式**　梵偷看时你也能看牌、进入选杯。出牌或锁杯会关掉她本桌的偷看和主动推杯窗口。
-- **指定酒杯**　「选这个！」可以点酒杯或下方标签。「这回合你先选！」会把提示放在杯下，方便看清梵拿走的酒。
-- **原生酒诡卡**　合入 [PR #1](https://github.com/yuchen-ya/tipsy-goddess-mcp/pull/1)，修复「查验」动画后可能卡住、无法继续选杯的问题。[玩家席超时处理](#trick-timeout)
 
 ## ✨ 模组亮点
 
