@@ -1863,6 +1863,159 @@ function(w)
         check(ok_chat == true, "U5: say_dialogue still works when match state insufficient")
         main_game.IsInGamePhase = orig_in_game
 
+        -- U5b: UE4SS exposes UFunctions as callable objects. The native RunSkill widget
+        -- owns the end callback, so detaching it mid-clip can strand the next decision.
+        do
+            fresh_table("player_turn")
+            local ability, old_id = ex.active_abilities.select_trick_card, ex.decision_id
+            ex:set_phase("round_settlement")
+            ex.trick_movie = { ability = ability, recover_after = fake_now + 1.6 }
+            local media = { IsValid = valid }
+            local mounted, removed = true, 0
+            local widget = {
+                IsValid = valid, MediaPlayer = media,
+                IsInViewport = function() return mounted end,
+                RemoveFromParent = function() removed = removed + 1; mounted = false end,
+            }
+            _G.FindAllOf = function(cls)
+                if cls == "WB_MainGame_RunSkill_C" then return { widget } end
+                return orig_find_all(cls)
+            end
+            for _, name in ipairs({ "IsPlaying", "IsPreparing", "IsBuffering", "IsPaused" }) do
+                media[name] = setmetatable({}, { __call = function(_, receiver)
+                    assert(receiver == media, "UFunction needs its MediaPlayer receiver")
+                    if media.fail then error("transient media query failure") end
+                    return media.mode == name
+                end })
+            end
+            u_reg["/Script/MediaAssets.MediaPlayer:OpenSource"].pre(hctx(media), hctx(asset("T_PLAYER_CHECK_A")))
+            for _, mode in ipairs({ "IsPreparing", "IsBuffering", "IsPlaying", "IsPaused" }) do
+                media.mode = mode
+                ex:tick_deferred()
+                fake_now = fake_now + 2.0 -- beyond the 1.5 s first-frame watchdog
+                ex:tick_deferred()
+                check(ex.skill_screen and not ex.skill_screen.probe_warned and not ex.skill_screen.idle_since
+                    and removed == 0 and ex.phase == "round_settlement",
+                    "U5b: callable " .. mode .. " must keep the native movie and its callback alive")
+            end
+            check(ex.skill_screen and ex.skill_screen.played, "U5b: callable IsPlaying detected first frame")
+            media.mode, media.fail = "IsPlaying", true
+            ex:tick_deferred()
+            check(ex.skill_screen and removed == 0, "U5b: transient probe error must not detach a live widget")
+            media.fail = false
+            ex:tick_deferred()
+            check(ex.trick_movie and ex.decision_id == nil, "U5b: no decision before native completion")
+            media.mode = nil
+            u_reg[states_cfg.select_trick_card .. ":On End Skill Item Movie"].pre(hctx(ability))
+            ex:tick_deferred()
+            check(ex.trick_movie and ex.trick_movie.finished and ex.skill_screen and removed == 0
+                and ex.decision_id == nil, "U5b: early end callback must wait for RunSkill to leave the viewport")
+            mounted = false
+            ex:tick_deferred()
+            check(not ex.skill_screen and not ex.trick_movie and ex.phase == "player_turn"
+                and ex.decision_id and ex.decision_id ~= old_id,
+                "U5b: native end and widget departure unlock a fresh player decision")
+            local resumed = ex.decision_id
+            ex:tick_deferred()
+            check(ex.decision_id == resumed, "U5b: movie completion must not publish a second decision")
+        end
+
+        -- U5c: backing out of an interrupted movie can restore the native hand
+        -- before the reloaded Lua bridge has registered the ability's start hook.
+        do
+            local mounted, visible, animating = true, true, false
+            local hand = {
+                IsValid = valid,
+                IsInViewport = function() return mounted end,
+                IsVisible = function() return visible end,
+                WB_Common_Frame = { IsValid = valid, IsAnyAnimationPlaying = function() return animating end },
+            }
+            local ability = { IsValid = valid, bIsActive = true, ["WB Cards"] = hand }
+            _G.FindAllOf = function(cls)
+                if cls == "GA_MainGameState_SelectTrickCard_C" then return { ability } end
+                return orig_find_all(cls)
+            end
+            local function reload_hand()
+                local bridge = require("action_executor").new(config, ipc, reader, ui)
+                local state = { game = { in_match = true, round_number = 2, turn_number = 1 } }
+                bridge:update_latest_state(state, {})
+                bridge:update_latest_state(state, {})
+                return bridge
+            end
+            mounted = false
+            check(reload_hand().decision_id == nil, "U5c: no input for an unmounted hand")
+            mounted, visible = true, false
+            check(reload_hand().decision_id == nil, "U5c: no input for a hidden hand")
+            visible, animating = true, true
+            check(reload_hand().decision_id == nil, "U5c: no input during the hand animation")
+            animating, ability.bIsActive = false, false
+            check(reload_hand().decision_id == nil, "U5c: no input for an inactive ability")
+            ability.bIsActive = true
+            local resumed = reload_hand()
+            check(resumed.phase == "player_turn" and resumed.active_abilities.select_trick_card == ability
+                and resumed.decision_counter == 1, "U5c: reattach to a visible, settled hand exactly once")
+        end
+
+        -- U5d: a failed query is neither a stop signal nor permission to replay a card.
+        for _, ends_turn in ipairs({ false, true }) do
+            fresh_table("player_turn")
+            local ability, old_id = ex.active_abilities.select_trick_card, ex.decision_id
+            local old_hand = W.hand
+            W.hand = { ends_turn and w.pukey_card or check_card }
+            ability.OnSelected_Card = function() end
+            check(ex:execute_play_trick_card(0) and ex.trick_movie and ex.phase == "round_settlement",
+                "U5d: native card starts a tracked movie")
+            W.hand = old_hand
+            local failing, mounted, removed = true, true, 0
+            local media = { IsValid = valid, IsPlaying = function()
+                if failing then error("persistent media query failure") end
+                return true
+            end }
+            local widget = { IsValid = valid, IsInViewport = function() return mounted end,
+                RemoveFromParent = function() removed = removed + 1 end }
+            ex.skill_screen = { player = media, widget = widget, started_at = fake_now, played = true }
+            local function faults()
+                local count, last = 0, nil
+                for _, event in ipairs(ipc.pending_events) do
+                    if event.type == "trick_movie_probe_timeout" then count, last = count + 1, event end
+                end
+                return count, last
+            end
+            local before = faults()
+            ex:tick_deferred()
+            fake_now, failing = fake_now + 10, false
+            ex:tick_deferred()
+            failing = true
+            ex:tick_deferred()
+            fake_now = fake_now + 14
+            ex:tick_deferred()
+            check(faults() == before, "U5d: successful probe resets the failure interval")
+            for _, advance in ipairs({ 1, 20 }) do
+                fake_now = fake_now + advance
+                ex:tick_deferred()
+                local count, fault = faults()
+                check(count == before + 1 and fault.visibility == "player" and fault.data.elapsed_seconds == 15,
+                    "U5d: one player-only fault for sustained failure")
+                check(removed == 0 and ex.skill_screen and ex.trick_movie and not ex.trick_movie.finished
+                    and not ex:get_runtime_context().decision_id, "U5d: timeout must not advance native play")
+            end
+            mounted = false
+            local finish = u_reg[states_cfg.select_trick_card .. ":On End Skill Item Movie"].pre
+            finish(hctx(ability))
+            ex:tick_deferred()
+            local resumed = ex.decision_id
+            finish(hctx(ability))
+            ex:tick_deferred()
+            if ends_turn then
+                check(not resumed and not ex.decision_id, "U5d: late end cannot reopen a turn-ending card")
+                u_reg[states_cfg.select_trick_card .. ":K2_OnEndAbility"].pre(hctx(ability))
+                check(not ex.trick_movie and not ex.decision_id, "U5d: native handoff retires the movie")
+            else
+                check(resumed and resumed ~= old_id and ex.decision_id == resumed and ex.phase == "player_turn"
+                    and not ex.trick_movie and not ex.skill_screen, "U5d: late completion resumes exactly once")
+            end
+        end
+
         os.clock, _G.FindAllOf = orig_clock, orig_find_all
     end
 

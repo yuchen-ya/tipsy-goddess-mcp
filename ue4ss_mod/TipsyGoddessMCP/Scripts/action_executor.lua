@@ -1249,6 +1249,25 @@ function action_executor:update_latest_state(snapshot_body, handles)
         -- On Continue the search world streams before the table abilities are loaded.
         if not self.was_in_match then
             self:install_blueprint_ability_hooks()
+            -- A Lua reload after backing out of a stuck skill misses K2_ActivateAbility.
+            -- Reattach only to a native hand already on screen. Never replay the card.
+            if self.phase == "idle" and self.decision_counter == 0 and self.ipc
+                and not self.ipc:is_pure_battle_mode() and not self:is_gameplay_presentation_active() then
+                for _, ga in ipairs(safe_find_all("GA_MainGameState_SelectTrickCard_C")) do
+                    if safe_prop(ga, "bIsActive", false) == true then
+                        local hand = safe_prop(ga, "WB Cards")
+                        local mounted, in_view = safe_call(hand, "IsInViewport")
+                        local ok, visible = safe_call(hand, "IsVisible")
+                        local _, animating = safe_call(safe_prop(hand, "WB_Common_Frame"), "IsAnyAnimationPlaying")
+                        if mounted and in_view and ok and visible and not animating then
+                            self.active_abilities.select_trick_card = ga
+                            self:publish_player_input("player_turn")
+                            self:log("Reattached to visible native hand after Lua reload.")
+                            break
+                        end
+                    end
+                end
+            end
         end
         self:capture_baseline_max_alcohol()
         -- Save-independent True Pure Battle Mode initialization on entry (Lv.20, all cards Lv.MAX,
@@ -1468,16 +1487,15 @@ function action_executor:cleanup_failed_skill_screen(reason)
     end
 end
 
+-- Match the existing stall diagnostic, beyond the longest (12 s) normal recovery gate.
+-- This is a reporting deadline only. Native playback and its delegate remain untouched.
+local TRICK_PROBE_TIMEOUT_S = 15.0
+
 local function probe_media_flag(player, method_name)
-    local fn = player and player[method_name]
-    if type(fn) ~= "function" then
-        return true, false
-    end
-    local ok, val = pcall(fn, player)
-    if not ok then
-        return false, val
-    end
-    return true, val == true
+    -- UE4SS UFunctions can be callable userdata. Protect lookup and invocation
+    -- exactly as for other UObject methods. Unknown is not evidence of idle.
+    local ok, value = safe_call(player, method_name)
+    return ok and type(value) == "boolean", value
 end
 
 function action_executor:tick_skill_screen(now)
@@ -1512,11 +1530,32 @@ function action_executor:tick_skill_screen(now)
     end
 
     local w = screen.widget
+    local movie = self.trick_movie
+    local awaiting_end = movie and not movie.finished
+        and is_valid(movie.ability) and same_uobj(movie.ability, self.active_abilities.select_trick_card)
+        and safe_prop(movie.ability, "bIsActive", true) ~= false
+    -- RunSkill owns the native completion delegate. Detaching a mounted widget
+    -- on a failed probe can strand SelectTrickCard permanently.
+    -- Only consecutive failed ticks for this play count, even if UE reuses the ability.
+    local failed_since = movie and movie.probe_failed_since
+    if movie then movie.probe_failed_since = nil end
+    local function probe_failed(reason)
+        if awaiting_end then
+            movie.probe_failed_since = failed_since or now
+            screen.idle_since = nil
+            if not screen.probe_warned then
+                screen.probe_warned = true
+                self:log("Waiting for native skill completion (" .. reason .. ").")
+            end
+            return
+        end
+        self:cleanup_failed_skill_screen(reason)
+    end
     local ok_wvp, w_in_vp = false, false
     if is_valid(w) then
         ok_wvp, w_in_vp = safe_call(w, "IsInViewport")
         if not ok_wvp then
-            self:cleanup_failed_skill_screen("widget_IsInViewport_error")
+            probe_failed("widget_IsInViewport_error")
             return
         end
     end
@@ -1524,7 +1563,7 @@ function action_executor:tick_skill_screen(now)
     if is_valid(w) and w_in_vp then
         local ok_p, playing = probe_media_flag(player, "IsPlaying")
         if not ok_p then
-            self:cleanup_failed_skill_screen("media_IsPlaying_error:" .. tostring(playing))
+            probe_failed("media_IsPlaying_error:" .. tostring(playing))
             return
         end
         if playing then
@@ -1536,7 +1575,7 @@ function action_executor:tick_skill_screen(now)
         local ok_bf, buffering = probe_media_flag(player, "IsBuffering")
         local ok_ps, paused = probe_media_flag(player, "IsPaused")
         if not (ok_pr and ok_bf and ok_ps) then
-            self:cleanup_failed_skill_screen("media_state_probe_error")
+            probe_failed("media_state_probe_error")
             return
         end
         if preparing or buffering or paused then
@@ -3690,8 +3729,21 @@ function action_executor:tick_trick_movie(now)
             movie.finished = true
         end
     end
+    if not movie.finished and self.skill_screen and movie.probe_failed_since
+        and not movie.probe_fault_reported and now - movie.probe_failed_since >= TRICK_PROBE_TIMEOUT_S then
+        local game = self.latest_snapshot and self.latest_snapshot.game or {}
+        self.ipc:push_event("trick_movie_probe_timeout", "player",
+            "Cannot confirm native trick completion. Check the game before continuing. Do not replay the card.",
+            { elapsed_seconds = now - movie.probe_failed_since, match_id = game.match_id,
+              round_number = game.round_number, turn_number = game.turn_number }, "player")
+        movie.probe_fault_reported = true
+    end
     if movie.finished and not self:is_trick_target_ability_active() then
         if self.skill_screen then return end
+        -- A late callback can outlive the 12 s guard. Keep the native handoff in charge
+        -- (including duplicate callbacks) until the ability ends or the next state enters.
+        if movie.ends_turn and self.phase == "round_settlement"
+            and self.trick_ends_player_turn_until > 0 then return end
         -- On End Skill Item Movie precedes Restart V2 and the hand's fade-in.
         -- Submitting a second card in this gap leaks the previous transition.
         local hand = safe_prop(movie.ability, "WB Cards")
@@ -3807,7 +3859,8 @@ function action_executor:execute_play_trick_card(card_index, target_glass)
     local active_trick = self.active_abilities.select_trick_card
     if is_movie_card and is_valid(active_trick) then
         -- Arm before invoking Unreal so a synchronous movie callback belongs to this play as well.
-        self.trick_movie = { ability = active_trick, recover_after = os.clock() + bump_delay_ms / 1000.0 }
+        self.trick_movie = { ability = active_trick, ends_turn = is_turn_ending_card,
+            recover_after = os.clock() + bump_delay_ms / 1000.0 }
     end
     if is_valid(active_trick) then
         local select_fn = self:bp_sym("select_trick_card_fn", "OnSelected_Card")
