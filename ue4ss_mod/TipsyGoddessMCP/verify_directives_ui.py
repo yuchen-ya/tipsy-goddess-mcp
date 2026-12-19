@@ -734,7 +734,7 @@ function()
         tick(0.2)
         ov = ui._dir_overlays
         A(ov.stamp == "left", "goddess_locked with position shows the stamp overlay")
-        A(ui._dl.e.stamp_cover.vis == 0, "stamp cover visible (grey + blocks the taken glass)")
+        A(ui._dl.e.stamp_cover.vis == 0, "stamp blocks the reserved glass")
         A(not ov.first_wait, "waiting label clears after she picked")
 
         -- ==================================================================
@@ -747,8 +747,9 @@ function()
                 available_effects = { "goddess_first", "force_glass", "kiss_sync", "no_drink_taunt", "dialogue_only" },
             },
         })
+        ui._dl.e.choice_frame = {w=mk_widget("image")}
         tick(0.2)
-        A(ui:is_hypnosis_effect_panel_open() == true, "panel open for the force_glass flow")
+        A(ui:is_hypnosis_effect_panel_open() and ui._dl.e.choice_frame.vis == 3, "force_glass panel visible")
         tick(0.2)
         mouse.vx, mouse.vy = 546.0, 491.0 -- effect ②
         tick(0.1)
@@ -760,6 +761,9 @@ function()
             "point-mode hint shown")
         tick(0.4)
         A(ui._dl.e.glass_btn.center.vis == 0, "centre glass button rendered in point mode")
+        A(ui._dl.e.panel_bg.vis == 1 and ui._dl.e.choice_frame.vis == 1,
+            "point mode exposes the live table")
+        A(ui._dl.e.glass_btn.center.layout.pos.Y > 590, "label sits below the glass")
         mouse.vx, mouse.vy = 960.0, 497.0 -- fallback centre glass anchor
         tick(0.1)
         binds.LEFT_MOUSE_BUTTON()
@@ -1457,7 +1461,7 @@ function()
         config.directives.hypnosis.debug_grant_hotkey = nil
 
         -- ==================================================================
-        -- O. glass projection: ProjectWorldLocationToView pixels -> canvas units; anchors as the fallback
+        -- O. glass projection: ProjectWorldLocationToWidgetPosition returns canvas units; anchors as the fallback
         -- ==================================================================
         do
             local function glass_at(px, py)
@@ -1471,10 +1475,10 @@ function()
                 GetGlassRight = function() return glass_at(9000.0, 1200.0) end, -- off-screen
             }
             ui._cached_main_sub = main_sub
-            pc.ProjectWorldLocationToView = function(_, loc, viewport_relative)
-                assert(viewport_relative == false, "projection must ask for pixels, not viewport-relative coords")
-                if loc.X >= 3840.0 then return false, { X = 0.0, Y = 0.0 } end
-                return true, { X = loc.X, Y = loc.Y }
+            wll.ProjectWorldLocationToWidgetPosition = function(_, controller, loc, screen, viewport_relative)
+                assert(controller == pc and viewport_relative == false)
+                screen.X, screen.Y = loc.X / 2, loc.Y / 2
+                return true
             end
             ui._dir_glass_pos, ui._dir_glass_at = nil, -10.0
             local gp = ui:get_glass_canvas_positions(os.clock())
@@ -1484,7 +1488,7 @@ function()
             A(not gp.right.projected and gp.right.x == 0.61 * 1920.0,
                 "a glass projected off-screen falls back to its fixed anchor")
             -- no usable projection (older call shape / missing function) -> anchors for every glass
-            pc.ProjectWorldLocationToView = nil
+            wll.ProjectWorldLocationToWidgetPosition = nil
             ui._dir_glass_pos, ui._dir_glass_at = nil, -10.0
             gp = ui:get_glass_canvas_positions(os.clock())
             A(not gp.left.projected and not gp.center.projected and gp.left.x == 0.39 * 1920.0,

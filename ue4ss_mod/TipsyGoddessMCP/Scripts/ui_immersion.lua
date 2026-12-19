@@ -5228,7 +5228,6 @@ local DIR_COLORS = {
     text = { R = 1.0, G = 0.97, B = 0.98, A = 1.0 },
     text_off = { R = 0.55, G = 0.52, B = 0.56, A = 1.0 },
     black = { R = 0, G = 0, B = 0, A = 1 },
-    grey_cover = { R = 0.08, G = 0.08, B = 0.09, A = 0.66 },
     success = { R = 1.0, G = 0.55, B = 0.82, A = 1.0 },
     failure = { R = 0.74, G = 0.72, B = 0.78, A = 1.0 },
     floor_fg = { R = 1.0, G = 0.86, B = 0.70, A = 1.0 },
@@ -5949,8 +5948,8 @@ function ui_immersion:build_directive_layer(dl)
     local e = dl.e
     -- Table overlays: forced cup and Goddess-first stamp.
     e.force_txt = dl_box(dl, "force_txt", DIR_FORCE_MARK_TEXT, 15, DIR_COLORS.pink, DIR_COLORS.text, abs_layout(nil, nil, 0.5, 0.0))
-    -- grey cover over the glass the goddess already took: Visible so a click on it does not reach the glass
-    e.stamp_cover = dl_box(dl, "stamp_cover", DIR_FIRST_STAMP_TEXT, 18, DIR_COLORS.grey_cover, DIR_COLORS.text,
+    -- Block clicks without hiding the revealed drink. The stamp sits below it.
+    e.stamp_cover = dl_box(dl, "stamp_cover", DIR_FIRST_STAMP_TEXT, 18, DIR_COLORS.clear, DIR_COLORS.text,
         abs_layout(170, 230, 0.5, 0.5))
     e.stamp_img = self:dl_make_image(dl, "stamp", DIR_TEXTURES.stamp, abs_layout(200, 100, 0.5, 0.5))
 
@@ -6083,7 +6082,7 @@ function ui_immersion:build_directive_layer(dl)
     e.glass_btn = {}
     for _, pos in ipairs(DIR_POSITIONS) do
         e.glass_btn[pos] = dl_box(dl, "glass:" .. pos, "选这杯 · " .. DIR_POS_CN[pos], 18, DIR_COLORS.btn, DIR_COLORS.text,
-            abs_layout(170, 64, 0.5, 0.5))
+            abs_layout(160, 46, 0.5, 0.0))
     end
 
     local black = construct_umg_object("/Script/UMG.Border", dl.outer)
@@ -6992,7 +6991,7 @@ function ui_immersion:render_point_mode()
         local b = e.glass_btn and e.glass_btn[pos]
         if b ~= nil then
             if active and avail[pos] and gp and gp[pos] then
-                self:dl_set_pos(b, gp[pos].x, gp[pos].y)
+                self:dl_set_pos(b, gp[pos].x, gp[pos].y + 105)
                 self:dl_set_bg(b, (self._dir_hover == b.id) and DIR_COLORS.btn_hover or DIR_COLORS.btn)
                 self:dl_vis(b, 0)
             else
@@ -7023,6 +7022,7 @@ function ui_immersion:choose_hypnosis_effect_from_panel(effect)
     if effect == "force_glass" then
         -- ② 选这个: point at a glass on the table (input lock stays on)
         self._dir_panel.open = false
+        self._dir_glass_pos = nil
         self._dir_point = { since = os.clock() }
         self._dir_pc_prev = true
         self._dir_last_fire = os.clock()
@@ -7393,6 +7393,11 @@ function ui_immersion:poll_directive_input(now)
     local hovered = nil
     for _, b in ipairs(clickables) do
         local rect = modal.layout_rect(b, cw, ch)
+        if rect and self._dir_point then
+            -- Extend the label's click area upwards over the glass, leaving it visible.
+            rect.y = rect.y - 210
+            rect.h = rect.h + 210
+        end
         if rect_has(rect, mx, my) then
             hovered = b
             break
@@ -8991,26 +8996,18 @@ function ui_immersion:project_glasses(cw, ch)
     if not (wll and is_valid(pc)) then
         return nil
     end
-    -- the overlay lays out in viewport pixels / DPI scale (see get_canvas_size); projection returns pixels
-    local ok_v, vs = safe_call(wll, "GetViewportSize", pc)
-    local vx, vy = vec_xy(ok_v and vs or nil)
-    if not (vx and vy and vx > 0 and vy > 0) then
-        return nil
-    end
     local res, n = {}, 0
     for _, pos in ipairs(DIR_POSITIONS) do
         local ok_g, g = safe_call(handler, DIR_GLASS_GETTERS[pos])
         if ok_g and is_valid(g) then
             local ok_l, loc = safe_call(g, "K2_GetActorLocation")
             if ok_l and loc ~= nil then
-                -- APlayerController::ProjectWorldLocationToView(FVector, FVector2D& ScreenLocation, bool): the out value
-                -- comes back as a second return. No FGeometry here on purpose: this project's live notes say
-                -- geometry reads back as 0 from Lua.
-                local ok_p, on_screen, screen = safe_call(pc, "ProjectWorldLocationToView", loc, false)
-                local px, py = vec_xy(screen)
-                if ok_p and on_screen ~= false and px and py then
-                    local x, y = px * cw / vx, py * ch / vy
-                    if x > 1.0 and y > 1.0 and x < cw and y < ch then
+                -- Widget coordinates already include the viewport DPI scale.
+                local screen = {}
+                local ok_p, on_screen = safe_call(wll, "ProjectWorldLocationToWidgetPosition", pc, loc, screen, false)
+                if ok_p and on_screen then
+                    local x, y = vec_xy(screen)
+                    if x and y and x > 1.0 and y > 1.0 and x < cw and y < ch then
                         res[pos] = { x = x, y = y }
                         n = n + 1
                     end
@@ -9446,9 +9443,9 @@ function ui_immersion:render_directive_layer(view, now)
         self:dl_set_pos(e.stamp_cover, p.x, p.y)
         self:dl_set_text(e.stamp_cover, e.stamp_img ~= nil and "" or DIR_FIRST_STAMP_TEXT)
         e.stamp_cover.stamp_text = DIR_FIRST_STAMP_TEXT
-        self:dl_vis(e.stamp_cover, 0) -- Visible: greyed + not clickable
+        self:dl_vis(e.stamp_cover, 0) -- Visible to hit testing
         if e.stamp_img ~= nil then
-            self:dl_set_pos(e.stamp_img, p.x, p.y)
+            self:dl_set_pos(e.stamp_img, p.x, p.y + 132)
             self:dl_vis(e.stamp_img, 3)
         end
     else
