@@ -47,6 +47,8 @@
 
 ### 🔮 全新王牌手牌：「催眠」与专属判定演出
 
+按 **F5 → 连接与控制 → 催眠卡皮肤**，可在「动态爱心」和「原版漩涡」之间切换。默认使用动态爱心，选择会保存在本机。
+
 喝下阿斯莫德杏仁酒未爆吐有 **75%** 概率获得（未持有时每平安干杯 4 次保底一张）。卡片和原版酒诡卡一样直接混入手牌扇形展开、悬停看说明、满手时可原生弃置；点牌或按 **`H`** 打出，触发定制全屏演出，成功后当场四选一！
 
 <table>
@@ -311,7 +313,7 @@ uv run --locked --extra dev python ue4ss_mod/TipsyGoddessMCP/verify_offline.py
 | 目录 / 文档 | 说明 |
 | :--- | :--- |
 | [ue4ss_mod/TipsyGoddessMCP/Scripts/](ue4ss_mod/TipsyGoddessMCP/Scripts/) | RE-UE4SS Lua 桥接、原生 UI 注入与玩法结算（参数见 [config.lua](ue4ss_mod/TipsyGoddessMCP/Scripts/config.lua)） |
-| [ue4ss_mod/TipsyGoddessMCP/assets/](ue4ss_mod/TipsyGoddessMCP/assets/) | 运行时正式图像与五段演出视频（替换规范见 [演出说明](docs/hypnosis_animation_brief.md)） |
+| [ue4ss_mod/TipsyGoddessMCP/assets/](ue4ss_mod/TipsyGoddessMCP/assets/) | 运行时图像、动态卡面和演出视频（替换规范见 [演出说明](docs/hypnosis_animation_brief.md)） |
 | [mcp_server/](mcp_server/) | 双席位 Streamable HTTP/stdio MCP 服务、战争迷雾过滤、配音解析与模拟器 |
 | [data/](data/) | 提供给模型的 [规则书](data/rules.md)、双方人设、本地化目录与语音索引 |
 | [docs/](docs/README.md) | [协议 v1.2](docs/protocol.md)、[玩法设计](docs/directive_system_design.md)、[语音索引](docs/voice_inventory.md)、[UE 反射映射](docs/reflection/game_api_map.md) |

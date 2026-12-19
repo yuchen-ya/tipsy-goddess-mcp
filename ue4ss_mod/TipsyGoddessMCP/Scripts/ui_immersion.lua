@@ -3385,6 +3385,7 @@ function ui_immersion:ensure_ai_settings_page_mounted()
         add_tab_bar("control", "goddess", "游戏模式", "回到酒桌，选择原生、混沌或地狱", modal.grid_layout(1, 1))
         add_tab_bar("control", "player", "由 AI 替我出手", "开启后由我方 AI 替你选杯与出牌", modal.grid_layout(1, 2))
         add_tab_bar("control", "fast_forward", "加速演出", "跳过过场与等待，适合 AI 对战", modal.grid_layout(1, 3))
+        add_tab_bar("control", "hypnosis_skin", "催眠卡皮肤", "切换原版漩涡或动态爱心，立即生效", modal.grid_layout(1, 4))
         add_tab_bar("control", "chat_target", "对话对象", "开口时，你的话说给谁听", modal.grid_layout(2, 0))
         for id, seat in pairs(COPY_SEATS) do
             add_tab_bar("control", id, ENDPOINT_LABEL[seat], self:get_endpoint_url(seat) .. "　点击复制",
@@ -3536,6 +3537,7 @@ function ui_immersion:refresh_ai_settings_page()
     modal.set_value(R.player, p_paused and "关闭" or "开启")
 
     modal.set_value(R.fast_forward, self.ipc:is_fast_forward() and "开启" or "关闭")
+    modal.set_value(R.hypnosis_skin, self.heart_skin and "动态爱心" or "原版漩涡")
     modal.set_value(R.chat_target, CHAT_TARGET_CN[self.chat_target] or tostring(self.chat_target))
     local copied_seat = os.clock() < self.copy_feedback_until and self.copied_seat
     for id, seat in pairs(COPY_SEATS) do
@@ -3716,6 +3718,9 @@ function ui_immersion:on_ai_settings_clicked(id)
         self.ipc:set_goddess_mode(id:sub(6))
     elseif id:sub(1,6) == "guide:" then
         guide.click(self.page, id:sub(7))
+    elseif id == "hypnosis_skin" then
+        self:toggle_hypnosis_skin()
+        self:refresh_ai_settings_page()
     elseif id == "tab:pure_battle" or id == "pb_config" then
         self:set_settings_tab("pure_battle")
     elseif id == "server" then
@@ -5311,6 +5316,15 @@ function ui_immersion:init_directive_ui_state()
             local ex = self.executor
             if ex and ex.trace_glass then return ex:trace_glass(step, event, op, result) end
         end)
+    self.heart_skin = true
+    if self.ipc and self.ipc.ipc_dir then
+        self.skin_path = self.ipc.ipc_dir .. "/hypnosis_skin.txt"
+        local file = io.open(self.skin_path, "r")
+        if file then
+            self.heart_skin = file:read("l") ~= "original"
+            file:close()
+        end
+    end
     self._dir_tex = {}
     self._dir_tex_failed = {}
     self._dir_roll = nil
@@ -5915,6 +5929,7 @@ end
 --- Level travel destroyed the layer: drop transient visuals + the input lock (state is re-derived next tick).
 function ui_immersion:on_directive_layer_lost()
     self:release_deal_counter_lock()
+    self:stop_card_motion()
     self:stop_choice_motion()
     self:sync_dare_glow(nil)
     if self.chat_open and self.chat_mode == "deal" then self:close_chat_input() end
@@ -6745,7 +6760,9 @@ function ui_immersion:play_hypnosis_roll(success, chance, on_done)
     end
     local spin = tonumber(self:ui_cfg("hypnosis_roll_s", DIR_ROLL_SPIN_S)) or DIR_ROLL_SPIN_S
     local hold = tonumber(self:ui_cfg("hypnosis_roll_result_hold_s", DIR_ROLL_HOLD_S)) or DIR_ROLL_HOLD_S
-    local file = success and "hypnosis-success-v8.1.mp4" or "hypnosis-fail-v8.1.mp4"
+    local outcome = success and "success" or "fail"
+    local variant = self.heart_skin and "heart" or "v8.1"
+    local file = "hypnosis-" .. outcome .. "-" .. variant .. ".mp4"
     local playing = not self.ipc:is_fast_forward() and self:start_directive_movie(file)
     local roll_owner = (playing and self.directive_movie and is_valid(self.directive_movie.host)) and self.directive_movie.host
         or (self._dl and is_valid(self._dl.host) and self._dl.host or nil)
@@ -7896,6 +7913,76 @@ function ui_immersion:press_hypnosis_card(card)
     end
 end
 
+function ui_immersion:hypnosis_icon()
+    if self.heart_skin then
+        return self:load_directive_texture("heart", "assets/hypnosis-heart.png")
+    end
+    return self:load_directive_texture("card", self:dir_cfg().card_texture)
+end
+
+function ui_immersion:toggle_hypnosis_skin()
+    self.heart_skin = not self.heart_skin
+    local file, err = io.open(self.skin_path, "w")
+    if file then
+        local written
+        written, err = file:write(self.heart_skin and "heart" or "original")
+        file:close()
+    end
+    if err then self:show_system_toast("无法保存催眠卡皮肤：" .. err, "warn") end
+    self:stop_card_motion()
+    if is_valid(self._hyp_asset) then
+        local icon = self:hypnosis_icon()
+        if is_valid(icon) then self._hyp_asset.Icon = icon end
+    end
+end
+
+function ui_immersion:stop_card_motion()
+    local motion = self._card_motion
+    if not motion then return end
+    if is_valid(motion.player) then safe_call(motion.player, "Close") end
+    self._card_motion = nil
+end
+
+-- SkillData.Icon requires UTexture2D. Only the visible UImage gets the looping video.
+function ui_immersion:sync_card_motion(card)
+    local img = safe_prop(card, "Image", nil)
+    if not is_valid(img) then
+        self:stop_card_motion()
+        return
+    end
+    local motion = self._card_motion
+    if not motion then
+        motion = {}
+        self._card_motion = motion
+        if self.heart_skin then
+            local player, texture = make_movie_surface(self._dl.host)
+            if is_valid(player) then
+                local ok, opened = safe_call(player, "OpenFile", self:resolve_mod_asset_path("assets/hypnosis-heart.mp4"))
+                if ok and opened then
+                    motion.player, motion.texture = player, texture
+                    safe_call(player, "SetLooping", true)
+                else
+                    safe_call(player, "Close")
+                    self:log("Hypnosis heart: cannot open movie")
+                end
+            end
+        end
+    end
+    if not same_uobj(motion.img, img) then
+        motion.img = img
+        motion.bound = false
+        safe_call(img, "SetBrushFromTexture", self._hyp_asset.Icon, false)
+    end
+    if motion.bound or not is_valid(motion.player) then return end
+    local _, playing = safe_call(motion.player, "IsPlaying")
+    local ok, width = safe_call(motion.texture, "GetWidth")
+    if playing and ok and width > 2 then
+        safe_call(motion.player, "SetLooping", true)
+        motion.bound = safe_call(img, "SetBrushResourceObject", motion.texture)
+        if motion.bound then self:log("Hypnosis heart: playing " .. tostring(width)) end
+    end
+end
+
 function ui_immersion:hypnosis_display_asset()
     local min_alcohol = self._dir_slot_state and self._dir_slot_state.min_alcohol or nil
     if is_valid(self._hyp_asset) then
@@ -7903,7 +7990,7 @@ function ui_immersion:hypnosis_display_asset()
         return self._hyp_asset
     end
     if not self._dl or not is_valid(self._dl.host) then return nil end
-    local texture = self:load_directive_texture("card", self:dir_cfg().card_texture)
+    local texture = self:hypnosis_icon()
     if not is_valid(texture) then return end
     local asset = construct_umg_object("/Script/Bacchus.BCS_SkillItemDataAsset", self._dl.host)
     if not is_valid(asset) then return end
@@ -8889,7 +8976,7 @@ function ui_immersion:tick_hypnosis_hand(view)
     local abilities = (self.executor and self.executor.active_abilities) or {}
     -- While independent HandCheck is open, HandCheck owns preview & read-only display.
     if self:is_hand_check_open() then
-        return
+        return self._hand_check and self._hand_check.mod_cards[1]
     end
     if not state.visible then
         self._hyp_reward, self._hyp_draw = nil, nil
@@ -8913,7 +9000,8 @@ function ui_immersion:tick_hypnosis_hand(view)
         local ok_c, card = safe_call(page, "GetChildAt", count - 1)
         if not ok_c or not is_valid(card) then return end
         local ok_nav, is_nav = safe_call(card, "IsBeingNavigated")
-        if same_uobj(safe_prop(card, "SkillData", nil), discard.asset) and ok_nav and is_nav == true then
+        local hypnosis = same_uobj(safe_prop(card, "SkillData", nil), discard.asset)
+        if hypnosis and ok_nav and is_nav == true then
             local dialogue = safe_prop(discard.hand, "WB_CommonDialogue", nil)
             if is_valid(dialogue) and self._discard_focus ~= discard then
                 self._discard_focus = discard
@@ -8925,13 +9013,13 @@ function ui_immersion:tick_hypnosis_hand(view)
         else
             self._discard_focus = nil
         end
-        return
+        return hypnosis and card or nil
     end
     self._discard_focus = nil
     local drawing = is_valid(abilities.draw_card)
     if drawing and (self._hyp_reward or self._hyp_draw) then
         self:tick_hypnosis_draw(abilities.draw_card)
-        return
+        return self._hyp_draw and self._hyp_draw.flipped and self._hyp_draw.card or nil
     end
     self._hyp_draw = nil
     local hand = safe_prop(abilities.draw_card or abilities.select_trick_card, "WB Cards", nil)
@@ -8947,7 +9035,7 @@ function ui_immersion:tick_hypnosis_hand(view)
     if not drawing then self:show_hypnosis_received() end
     if drawing then
         self:hide_hypnosis_preview()
-        return
+        return card
     end
     local usable = (state.playable or state.pending_choice) == true
     local tint = usable and 1.0 or 0.2
@@ -8977,6 +9065,7 @@ function ui_immersion:tick_hypnosis_hand(view)
     else
         self:hide_hypnosis_preview()
     end
+    return card
 end
 
 -- ----------------------------------------------------------------------------
@@ -9076,6 +9165,7 @@ end
 
 function ui_immersion:hide_directive_layer()
     self:release_deal_counter_lock()
+    self:stop_card_motion()
     self:stop_choice_motion()
     self:mask_deal_hand(false)
     self:mask_deal_description(nil)
@@ -9167,7 +9257,8 @@ function ui_immersion:tick_directives_ui(now)
     self:render_directive_layer(view, now)
     self:poll_directive_input(now)
     self:tick_hand_check(view, now)
-    self:tick_hypnosis_hand(view)
+    local card = self:tick_hypnosis_hand(view)
+    self:sync_card_motion(card)
 end
 
 local function style_deal_button(self, button, selected, opts)

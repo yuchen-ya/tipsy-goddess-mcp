@@ -35,6 +35,9 @@ match_logs/
 !ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-success-v8.1.mp4
 !ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-fail-v8.1.mp4
 !ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-idle.mp4
+!ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-heart.mp4
+!ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-success-heart.mp4
+!ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-fail-heart.mp4
 !ue4ss_mod/TipsyGoddessMCP/assets/pukey-counter.mp4
 *.mkv
 *.mov

@@ -479,6 +479,7 @@ function()
         end
         local native = { mk_widget("trick1"), mk_widget("trick2") }
         hand:SyncHandCards(native)
+        ui:toggle_hypnosis_skin()
         ui._dir_tex.card = mk_widget("texture")
 
         -- ==================================================================
@@ -1399,18 +1400,22 @@ function()
             tick(4.6)
             A(closed == 3 and not ui._locks.kiss and #calls == 3, "audio only does not stall settlement")
             decoded = 1920
-            for _, outcome in ipairs({"success", "fail"}) do
+            for _, case in ipairs({{"success", "v8.1"}, {"fail", "v8.1"}, {"success", "heart"}, {"fail", "heart"}}) do
+                local outcome, variant = case[1], case[2]
+                ui.heart_skin = variant == "heart"
                 local roll
                 media_playing = true
                 ui:play_hypnosis_roll(outcome == "success", 0.65, function(ok) roll = ok end)
                 tick(0.1)
-                A(player.file == "hypnosis-" .. outcome .. "-v8.1.mp4" and host.vis == 0, "plays actual outcome")
+                A(player.file == "hypnosis-" .. outcome .. "-" .. variant .. ".mp4" and host.vis == 0,
+                    "roll matches the selected skin and outcome")
                 tick(6.9)
                 A(roll == nil and ui._locks.roll, "wait for the complete movie")
                 media_playing = false
                 tick(0.5)
                 A(roll == (outcome == "success") and not ui._locks.roll, "outcome released once")
             end
+            ui.heart_skin = false
             local still, image = mk_widget("still"), mk_widget("image")
             function image:SetBrushResourceObject(resource) self.resource = resource end
             function image:SetBrushFromTexture(resource) self.resource = resource end
@@ -1421,7 +1426,26 @@ function()
             A(player.file == "hypnosis-idle.mp4" and player.loop and image.resource == texture
                 and not ui:is_directive_movie_active(), "silent loop leaves choices interactive")
             ui:close_hypnosis_effect_panel("Esc")
-            A(image.resource == still and closed == 6, "menu close stops playback and restores the first pose")
+            A(image.resource == still and closed == 8, "menu close stops playback and restores the first pose")
+
+            local card = mk_widget("hypnosis")
+            card.Image = image
+            ui._dir_tex.heart = mk_widget("heart")
+            ui._hyp_asset = ui:hypnosis_display_asset()
+            ui:toggle_hypnosis_skin()
+            decoded = 2
+            ui:sync_card_motion(card)
+            A(image.resource == ui._dir_tex.heart and player.file == "hypnosis-heart.mp4",
+                "switch immediately displays the heart while its video opens")
+            decoded = 1024
+            ui:sync_card_motion(card)
+            A(image.resource == texture and player.loop and not ui:is_directive_movie_active(),
+                "heart loop animates without taking movie input")
+            ui:toggle_hypnosis_skin()
+            ui:sync_card_motion(card)
+            A(image.resource == ui._dir_tex.card and closed == 9, "original skin stops the heart and restores art")
+            A(not ui_immersion.new(config, ipc_client).heart_skin, "skin choice survives restart")
+            ui:sync_card_motion(nil)
             _G.StaticFindObject, _G.StaticConstructObject = find_cls, construct
             wbl.Create, ipc_client.is_fast_forward = create, old_ff
         end
