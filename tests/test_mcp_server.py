@@ -1125,6 +1125,64 @@ async def test_catalog_effect_enrichment_and_souls_dedup(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
+async def test_trick_probe_fault_wakes_pending_play_once(tmp_path: Path) -> None:
+    """A failed movie probe must wake the pending MCP call without authorizing another play."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    ipc_dir = tmp_path / "ipc_probe"
+    cfg = _make_config(ipc_dir, data_dir, _find_free_port())
+    settling = asyncio.Event()
+
+    class StalledTrick(MockLuaGameBridge):
+        def _advance_decision(self, phase: str, active_seat: str, decision_type: str) -> None:
+            if self.phase == phase == "player_turn" and self.decision_id:
+                self.phase = "round_settlement"
+                self.active_seat = self.decision_id = self.decision_type = None
+                self._dirty = True
+                settling.set()
+                return
+            super()._advance_decision(phase, active_seat, decision_type)  # type: ignore[arg-type]
+
+    mock = StalledTrick(ipc_dir, options=MockGameOptions(max_candles=1, seed=42))
+    await mock.start()
+    try:
+        async with _running_http_server(cfg) as (base_url, _app):
+            async with _connect_mcp_http(f"{base_url}/mcp/player") as player:
+                turn = _tool_result_json(await player.call_tool("wait_for_turn", {"timeout_seconds": 3}))
+                play = asyncio.create_task(player.call_tool("play_trick_card", {
+                    "card_index": 0, "target_glass": 2, "wait_next": True, "wait_timeout_seconds": 8,
+                }))
+                await asyncio.wait_for(settling.wait(), timeout=2)
+                mock._record_event(
+                    event_type="trick_movie_probe_timeout", actor="player", visibility="player",
+                    summary="Stale probe fault.",
+                    data={"match_id": mock.match_id, "round_number": mock.round_number,
+                          "turn_number": mock.turn_number - 1},
+                )
+                await asyncio.sleep(0.15)
+                assert not play.done()
+                mock._record_event(
+                    event_type="trick_movie_probe_timeout", actor="player", visibility="player",
+                    summary="Native movie completion unknown.",
+                    data={"elapsed_seconds": 15, "match_id": mock.match_id,
+                          "round_number": mock.round_number, "turn_number": mock.turn_number},
+                )
+                result = _tool_result_json(await asyncio.wait_for(play, timeout=3))
+                assert result["ok"] is True
+                fault = result["next_turn"]
+                assert fault["status"] == "trick_movie_probe_timeout"
+                assert not fault.get("decision_id") and not fault["legal_actions"]
+                assert fault["recent_events"][-1]["data"]["elapsed_seconds"] == 15
+                again = _tool_result_json(await player.call_tool("wait_for_turn", {"timeout_seconds": 0.2}))
+                assert again["status"] == "timeout"
+                mock._advance_decision("player_turn", "player", "player_turn_action")
+                resumed = _tool_result_json(await player.call_tool("wait_for_turn", {"timeout_seconds": 2}))
+                assert resumed["status"] == "your_turn" and resumed["decision_id"] != turn["decision_id"]
+    finally:
+        await mock.stop()
+
+
+@pytest.mark.asyncio
 async def test_play_trick_card_wait_next_handles_unchanged_decision_id(tmp_path: Path) -> None:
     """Regression test for live UE5 #40: when playing a trick card keeps the exact same
     player_turn decision_id while mutating hand/glasses, wait_next=True must return

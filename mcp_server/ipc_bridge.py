@@ -1525,8 +1525,28 @@ class IPCBridge:
                             "latency_ms": {"wait_ms": wait_ms},
                         }
 
+            # A native movie can stall with no active decision (and thus no turn watchdog).
+            # Only wake the affected player for an unread fault from this settlement.
+            probe_fault = None
+            if (
+                seat == "player" and snap is not None and snap.game.in_match
+                and snap.game.phase == "round_settlement" and snap.game.decision_id is None
+                and snap.game.active_seat is None and not snap.takeover_control.is_seat_paused(seat)
+            ):
+                for event in reversed(self._events):
+                    if event.event_id <= self._seat_event_cursor[seat] or event.type == "trick_card_played":
+                        break
+                    if (
+                        event.type == "trick_movie_probe_timeout" and event.visibility == seat
+                        and event.data.get("match_id") == snap.game.match_id
+                        and event.data.get("round_number") == snap.game.round_number
+                        and event.data.get("turn_number") == snap.game.turn_number
+                    ):
+                        probe_fault = event
+                        break
+
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if remaining <= 0 or probe_fault is not None:
                 wait_ms = round((time.monotonic() - t0) * 1000.0, 2)
                 if snap is None:
                     status = "bridge_disconnected"
@@ -1541,8 +1561,11 @@ class IPCBridge:
                         include_souls=self._should_include_souls(seat, snap),
                     )
                 else:
-                    status = "timeout"
-                    msg = "Wait timed out before your next decision point; call wait_for_turn again."
+                    status = probe_fault.type if probe_fault else "timeout"
+                    msg = (
+                        probe_fault.summary if probe_fault
+                        else "Wait timed out before your next decision point; call wait_for_turn again."
+                    )
                     projected = self._project(
                         snap,
                         seat,
