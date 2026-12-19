@@ -1,11 +1,13 @@
 # 项目文档
 
-玩法 v2.0 · MCP 协议 v1.2
+[近期更新](../README.md#updates) · [从旧版升级](../README.md#upgrade) · [MCP 协议 v1.2](protocol.md)
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
 | 闪退、命令卡住时怎么查，代码按什么顺序拆 | [故障记录与重构方案](refactoring_plan.md) |
 | 安装前如何备份，发现进度异常怎么办 | [备份位置和恢复方法](../README.md#save-protection) · 同时使用其他 Mod 时建议另留一份副本 |
+| 切换催眠卡皮肤，预览两种判定结果 | [卡面和演出](../README.md#previews) · [核对部署素材](hypnosis_animation_brief.md#skin-files) |
+| 「查验」动画后没有新操作 | [玩家排查步骤](../README.md#trick-timeout) · [玩家席超时状态](protocol.md#trick-movie-probe) |
 | 鼠标聊天、开价和回应还价 | [酒桌操作速查](../README.md#table-controls) · [界面与交互](directive_system_design.md#8-界面与交互p4) |
 | 安装、接入、玩法与测试命令 | [项目首页](../README.md) · [RE-UE4SS 安装和部署](../scripts/ue4ss_setup/README.md) |
 | 玩家和梵能看到什么 | [规则书](../data/rules.md) · [玩家人设](../data/persona_darling.md) · [梵的人设](../data/persona_femme_soule.md) |

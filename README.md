@@ -15,7 +15,7 @@
 [![Protocol](https://img.shields.io/badge/MCP-Protocol%20v1.2-2d7d6f?style=flat-square)](docs/protocol.md)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20%7C%20AS%20IS-444444?style=flat-square)](LICENSE)
 
-[✨ 模组亮点](#-模组亮点) · [🎬 演出与实机预览](#-演出与实机预览) · [🎲 酒桌操作与玩法](#table-controls) · [🚀 三步安装开喝](#-三步安装开喝) · [🛡️ 存档保护](#save-protection) · [🛠️ 开发者与命令行](#developer)
+[📌 近期更新](#updates) · [🎬 催眠皮肤与演出](#previews) · [🎲 酒桌操作](#table-controls) · [🚀 安装与升级](#install) · [🛡️ 存档保护](#save-protection) · [🛠️ 开发者与命令行](#developer)
 
 <br/>
 
@@ -26,6 +26,18 @@
 </div>
 
 ---
+
+<a id="updates"></a>
+
+## 📌 近期更新
+
+**从 v2.2 升级？** [更新仓库并重新部署](#upgrade)后，在游戏内按 **F5 → 连接与控制 → 催眠卡皮肤** 即可切换。只更新仓库，游戏目录里的旧脚本和视频不会跟着变。
+
+- **催眠卡**　默认使用动态爱心，也可切回原版漩涡。手牌和判定演出使用同一套皮肤，[成功和失败都有对应动画](#previews)。
+- **「吻我！」和反制**　更新接吻与「呕吐之吻」平分短片。修复播放中途可能被打断的问题，让接吻画面淡到全黑再回到酒桌。
+- **地狱模式**　梵偷看时你也能看牌、进入选杯。出牌或锁杯会关掉她本桌的偷看和主动推杯窗口。
+- **指定酒杯**　「选这个！」可以点酒杯或下方标签。「这回合你先选！」会把提示放在杯下，方便看清梵拿走的酒。
+- **原生酒诡卡**　合入 [PR #1](https://github.com/yuchen-ya/tipsy-goddess-mcp/pull/1)，修复「查验」动画后可能卡住、无法继续选杯的问题。[玩家席超时处理](#trick-timeout)
 
 ## ✨ 模组亮点
 
@@ -39,51 +51,69 @@
 | :--- | :--- | :--- |
 | **原生** | 回归原版 | 原版女神逻辑与原版数值，可随时在游戏内一键切回。 |
 | **混沌** *(推荐)* | 剧情与互动 | AI 女神实时对话、**「催眠」王牌卡**、**吧台买台词**、主规则冷却与改签退款。查验沿用原版几率，「选这个」不封顶。 |
-| **地狱** | 读牌与心理博弈 | 在混沌基础上开放 **洗杯后偷看**、**「这杯我敢留」推杯赌局**、**付费推杯 & 闭眼交易**；查验额外揭杯降为 `20% / 35% / 50%`，「选这个」正增醉封顶女神上限 30%。 |
+| **地狱** | 读牌与心理博弈 | 在混沌基础上开放 **洗杯时偷看**、**「这杯我敢留」推杯赌局**、**付费推杯 & 闭眼交易**；查验额外揭杯降为 `20% / 35% / 50%`，「选这个」正增醉封顶女神上限 30%。 |
 
 ---
 
+<a id="previews"></a>
+
 ## 🎬 演出与实机预览
 
-### 🔮 全新王牌手牌：「催眠」与专属判定演出
+### 🔮 一张催眠卡，两套演出
 
-按 **F5 → 连接与控制 → 催眠卡皮肤**，可在「动态爱心」和「原版漩涡」之间切换。默认使用动态爱心，选择会保存在本机。
-
-喝下阿斯莫德杏仁酒未爆吐有 **75%** 概率获得（未持有时每平安干杯 4 次保底一张）。卡片和原版酒诡卡一样直接混入手牌扇形展开、悬停看说明、满手时可原生弃置；点牌或按 **`H`** 打出，触发定制全屏演出，成功后当场四选一！
+按 **F5 → 连接与控制 → 催眠卡皮肤**，点击这一行即可在「动态爱心」与「原版漩涡」之间切换。选择保存在本机，重启后仍然生效。皮肤只改变画面，获得方式、醉酒门槛和成功率相同。
 
 <table>
   <tr>
-    <td width="30%" align="center">
-      <img src="ue4ss_mod/TipsyGoddessMCP/assets/hypnosis_card.png" width="210" alt="催眠王牌卡面"/>
-      <br/><sub><b>「催眠」定制卡面</b></sub>
+    <th width="28%">手牌</th>
+    <th width="72%">出牌演出</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/media/hypnosis_heart.gif" width="152" alt="粉白波纹向外扩散，爱心随节奏跳动"/>
+      <br/><b>动态爱心</b> · 默认
     </td>
-    <td width="70%" align="center">
-      <img src="docs/media/hypnosis_success.gif" width="100%" alt="催眠成功全屏演出预览"/>
-      <br/><sub><b>催眠判定成功演出（进入四选一界面）</b></sub>
+    <td align="center">
+      <img src="docs/media/hypnosis_success.gif" width="100%" alt="爱心卡飞入，消散成漩涡，梵的双眼出现螺旋"/>
+      <br/><b>成功后进入四选一</b> · <a href="ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-success-heart.mp4">成功短片</a> / <a href="ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-fail-heart.mp4">失败短片</a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="ue4ss_mod/TipsyGoddessMCP/assets/hypnosis_card.png" width="152" alt="酒红色原版漩涡催眠卡"/>
+      <br/><b>原版漩涡</b>
+    </td>
+    <td align="center">
+      <img src="docs/media/hypnosis_fail.gif" width="100%" alt="原版漩涡卡飞入，梵恢复清醒，催眠失败"/>
+      <br/><b>失败后返回手牌</b> · <a href="ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-success-v8.1.mp4">成功短片</a> / <a href="ue4ss_mod/TipsyGoddessMCP/assets/hypnosis-fail-v8.1.mp4">失败短片</a>
     </td>
   </tr>
 </table>
 
+**怎么拿牌？** 选混沌或地狱模式，让 AI 接管女神。喝下阿斯莫德杏仁酒且未爆吐，有 **75%** 几率拿到催眠卡。没持牌时，每平安干杯 **4 次**保底获得一张。最多持有一张，每桌限用一次。
+
+**怎么看演出？** 关闭「加速演出」，在出牌阶段点击卡牌或按 **H**。成功后[选择一个效果](#hypnosis-choices)，失败会得到一张「烂醉 Lv.1」。聊天框里的「用催眠卡发送」走台词催眠，不会打开四选一。
+
 <p align="center">
   <img src="docs/media/showcase_hand.jpg" width="92%" alt="催眠牌原生融入 8 张手牌与弃牌界面实机截图"/>
-  <br/><sub>▲ 实机画面：「催眠」无缝混入原版手牌与八选一弃牌界面，悬停实时显示当前成功率与醉酒门槛</sub>
+  <br/><sub>▲ 原版漩涡实机示例。催眠卡占一个手牌位，悬停可查看当前成功率与醉酒门槛，满手时可在弃牌界面选择它。</sub>
 </p>
 
 ---
 
 ### 💋 专属剧情演出：「吻我！」与「呕吐之吻」反制
 
-催眠成功后选择每局仅限一次的 **「吻我！」**，触发黑场台词与专属接吻短片——醉酒比例较低的一方直接追平较高一方（上限至爆吐前 1 点），并且本局后续每次 **「呕吐之吻」** 都有一半概率触发定制反制短片，由双方平分玩家的正增醉量！
+每局只能选一次「吻我！」。黑场台词结束后播放接吻短片，双方跳过喝酒，醉酒比例较低的一方追平较高的一方，最多到自身上限减 1。此后本局每次「呕吐之吻」都有一半概率由双方平分玩家的正增醉量，另一半概率全部转给梵。
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/media/kiss_me.gif" width="100%" alt="吻我专属演出 GIF"/>
-      <br/><sub><b>「吻我！」专属演出</b>（醉酒比例追平，直接结算）</sub>
+      <br/><sub><a href="ue4ss_mod/TipsyGoddessMCP/assets/kiss-me-polished.mp4"><b>「吻我！」v4</b> · 完整版 8 秒</a></sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/media/pukey_counter.gif" width="100%" alt="呕吐之吻反制演出 GIF"/>
-      <br/><sub><b>「呕吐之吻」平分反制演出</b>（吻我后 50% 触发）</sub>
+      <br/><sub><a href="ue4ss_mod/TipsyGoddessMCP/assets/pukey-counter.mp4"><b>「呕吐之吻」平分反制</b> · 完整版 12.25 秒</a></sub>
     </td>
   </tr>
 </table>
@@ -130,7 +160,7 @@
 
 <a id="table-controls"></a>
 
-## 🎲 新玩法速查
+## 🎲 酒桌操作速查
 
 ### 左下角「说」怎么用？
 
@@ -158,15 +188,17 @@
 
 | 操作 | 功能说明 |
 | :--- | :--- |
-| **`F5`** | 打开「模式与纯对战」菜单，切换模式、查看玩法图鉴、复制 MCP 地址或配置纯对战。 |
-| **`H`** 或点击卡牌 | 打出「催眠」王牌卡（基础门槛 8 醉酒度，脑雾时 28；A/B/C 阶段基础成功率 `55% / 65% / 80%`，成功 `-10%`、失败 `+10%` 并得一张烂醉，范围 `[30%, 90%]`，换阶段重置）。 |
+| **`F5`** | 打开「模式与纯对战」菜单，切换模式和催眠卡皮肤、查看玩法图鉴、复制 MCP 地址或配置纯对战。 |
+| **`H`** 或点击卡牌 | 打出「催眠」王牌卡（基础门槛 8 醉酒度，脑雾时 28；A/B/C 阶段基础成功率 `55% / 65% / 80%`，成功降低 10 个百分点、失败提高 10 个百分点 并得一张烂醉，范围 `[30%, 90%]`，换阶段重置）。 |
+
+<a id="hypnosis-choices"></a>
 
 ### 催眠成功后的四选一
 
 | 选项 | 效果 |
 | :--- | :--- |
 | **这回合你先选！** | 梵先挑一杯并**立刻亮出杯里的酒**，你再从剩下两杯中选。 |
-| **选这个！** | 你直接为梵指定一杯，再选自己的酒（地狱模式正增醉量上限为梵酒量上限的 30%，向下取整）。 |
+| **选这个！** | 点击酒杯或杯下的「选这杯」为梵指定一杯，再选自己的酒（地狱模式正增醉量上限为梵酒量上限的 30%，向下取整）。 |
 | **吻我！** *(每局一次)* | 醉酒比例较低的一方追平较高的一方（向上取整，最多至自身上限减 1），本桌直接结算；之后本局每次「呕吐之吻」一半概率全转给梵，一半双方平分。 |
 | **你别喝了！** | 梵跳过饮酒、梵诡槽填满并在桌末自主提案；你未爆吐可得 **200 金币**。她会暴走到下一桌结束，并收走下一桌首次免费换酒。 |
 
@@ -174,13 +206,31 @@
 
 ---
 
-## 🚀 三步安装开喝
+<a id="install"></a>
+
+## 🚀 安装与升级
+
+<a id="upgrade"></a>
+
+### 已经装过 Mod
+
+退出游戏并[备份存档](#save-protection)。如果用 Git 安装，在仓库的 `main` 分支运行以下命令。用 ZIP 安装的玩家请先下载并解压最新版，在新目录里跳过第一行。
+
+```powershell
+git pull --ff-only
+uv sync --locked --extra dev --python 3.12
+.\scripts\ue4ss_setup\deploy_mod.ps1
+```
+
+部署会同步游戏目录下的 `Scripts` 和 `assets`，并移除这两个目录中仓库没有的文件。自制素材请先另存。重启游戏后，按 **F5 → 连接与控制**，看到「催眠卡皮肤」即可确认新菜单已加载。若菜单已更新但出牌仍显示旧卡面，请[核对部署的素材](docs/hypnosis_animation_brief.md#skin-files)。
+
+### 首次安装
 
 **前置要求**：Windows + 正版 Steam《**PUKEY GODDESS SHOT TRICK**》+ [uv](https://docs.astral.sh/uv/)（Python 包管理器）。
 
-### 第 1 步：克隆并部署 Mod
+#### 第 1 步：下载并部署 Mod
 
-**先关闭游戏并手动备份存档**，确认备份已保存在独立位置，再在仓库根目录打开 PowerShell 执行以下命令。
+**先关闭游戏并手动备份存档**，确认备份已保存在独立位置。[下载 main 分支 ZIP](https://github.com/yuchen-ya/tipsy-goddess-mcp/archive/refs/heads/main.zip) 并解压，或用 Git 克隆本仓库。在包含 `pyproject.toml` 的目录中打开 PowerShell，执行以下命令。
 
 ```powershell
 uv sync --locked --extra dev --python 3.12
@@ -194,13 +244,13 @@ uv sync --locked --extra dev --python 3.12
 
 > 💡 两个脚本会自动从 Steam 注册表与库目录探测游戏位置（也支持 `-GameRoot "<路径>"` 或环境变量 `TIPSY_GAME_ROOT` 手动指定）。下载 RE-UE4SS 如需代理或离线包，可传 `-Proxy "http://127.0.0.1:<端口>"` 或 `-ZipPath "<zip路径>"`。想一键关闭 Mod 可运行 `.\scripts\ue4ss_setup\deploy_mod.ps1 -Disable`。
 
-### 第 2 步：在游戏内选择模式
+#### 第 2 步：在游戏内选择模式
 
 1. 正常通过 Steam 启动游戏，在标题画面点击 **「模式与纯对战」**。
 2. 在「游戏模式」中选择 **混沌**（推荐剧情互动）或 **地狱**（高强度读牌博弈）。
 3. 想要直接满级全卡开打？点底部 **「开始纯对战」**；想要带着 AI 梵推剧情？直接返回标题点 **继续游戏 / 新游戏**。
 
-### 第 3 步：接上你的 AI 客户端
+#### 第 3 步：接上你的 AI 客户端
 
 在游戏内切到 **「连接与控制」**，一键复制席位地址并添加到任意支持 Streamable HTTP 的 MCP 客户端（如 Claude、Cursor、Codex、Antigravity 或自带 CLI）：
 
@@ -212,6 +262,14 @@ uv sync --locked --extra dev --python 3.12
 - **自己玩**：只接 `/mcp/goddess`，让 AI 调用 `wait_for_turn` 即可坐上对面陪你喝！
 - **双 AI 对战**：开启「由 AI 替我出手」，让两个独立客户端各接一个席位，各自循环调用 `wait_for_turn`。
 - 连接正常与否可随时打开本机健康检查：`http://127.0.0.1:47651/health`（只有 AI 实际接管女神后，混沌/地狱新玩法才会生效）。
+
+---
+
+<a id="trick-timeout"></a>
+
+### 「查验」后一直没轮到我，怎么办？
+
+正常情况下，目标杯揭晓、出牌动画退场后才会开放下一步操作。如果 MCP 玩家席收到 `trick_movie_probe_timeout`，说明 Mod 已连续 15 秒无法确认原生动画状态。**先看游戏画面，不要重复出牌。** 用 `get_state` 查看当前状态，等 `legal_actions` 出现可用动作再继续。若一直没有恢复，请保留 `UE4SS.log` 和操作前后的对局日志。[查看协议说明](docs/protocol.md#trick-movie-probe)
 
 ---
 

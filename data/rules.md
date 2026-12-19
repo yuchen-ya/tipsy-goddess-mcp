@@ -57,8 +57,8 @@
      - **`"confirm"`**（就是它了）：锁定当前 3 瓶酒并进入洗杯阶段；
      - **`"reroll"`**（更改）：支付当前 `table.reroll_cost` 硬币（见第 3.2 节涨价规则）重新抽取 3 瓶新酒，硬币足够时可连续多次更改。
    - 随后进入 **洗杯阶段（`GA_MainGameState_ShuffleDrinksOnBoard`）**：3 只酒杯被打乱位置并隐藏内容物（洗杯前确认的 3 瓶酒池仍以无序清单保留在 `table.dealt_drinks` 中）。
-2. **洗杯后女神单次感知窗口（仅地狱模式 `goddess.can_peek = true` 且非规则禁用轮次）**：
-   - 三杯原酒的位置确定后、玩家出牌前，女神可在 `goddess_shuffle_window` 中偷看一次。窗口可能在洗杯动画结束前开启。选规则、已有规则生效或「买闭眼」成交的桌次跳过此窗口，详见第 7.3 节。
+2. **洗杯时的女神单次感知窗口（仅地狱模式 `goddess.can_peek = true` 且非规则禁用轮次）**：
+   - 三杯原酒的位置确定后、玩家出牌或锁杯前，女神可在 `goddess_shuffle_window` 中偷看一次。窗口可能在洗杯动画结束前开启。选规则、已有规则生效或「买闭眼」成交的桌次跳过此窗口，详见第 7.3 节。
 3. **玩家回合：出牌与选杯（`phase: "player_turn"` / `"player_select_glass"`）**：
    - 对应内部状态 `GA_MainGameState_SelectTrickCard` 与 `GA_MainGameState_SelectGlassPlayer`。
    - 玩家可在选杯前打出任意张满足条件的酒诡卡（`play_trick_card(card_index, target_glass?)`），或直接调用 `select_glass(glass_index)` 跳过出牌进入选杯。
@@ -207,7 +207,7 @@
 | **玩家出牌事件（`trick_card_played`）** | 公开且完整（含 `card_id`、`card_name`、`target_glass`）。 | 公开卡牌身份（`card_id`、`card_name`），**剥离 `target_glass`**。桌面上杯子被拿走或被砸碎等物理状态变化对双方公开。 |
 | **女神规则候选池** | **隐藏**：`goddess.rule_proposal_options` 被剥离，仅可见公开后的 `pending_rule_proposal` 与 `active_rules`。 | 完整可见 `goddess.rule_proposal_options`、`pending_rule_proposal` 与 `active_rules`。 |
 | **事件流（`events`）** | 接收 `visibility` 为 `"public"` 或 `"player"` 的事件。 | 接收 `visibility` 为 `"public"` 或 `"goddess"` 的事件。 |
-| **合法动作（`legal_actions`）** | `respond_drink_deal`、`play_trick_card`、`select_glass`、`respond_rule_proposal`、`choose_skill_item`、`discard_cards`（仅 `player_discard` 阶段）。 | `select_glass`、`propose_rule`（地狱模式下仅在洗杯后窗口开放 `peek` 与 `pass_window`）。 |
+| **合法动作（`legal_actions`）** | `respond_drink_deal`、`play_trick_card`、`select_glass`、`respond_rule_proposal`、`choose_skill_item`、`discard_cards`（仅 `player_discard` 阶段）。 | `select_glass`、`propose_rule`（地狱模式下仅在洗杯窗口开放 `peek` 与 `pass_window`）。 |
 
 > mod 玩法升级 v2.0 新增的状态块 `directives`、`goddess.rule_gauge`、合法动作与事件的可见性见第 8.6 节。
 
@@ -224,17 +224,17 @@
 
 - **模式区分**：
   - `goddess.can_peek = false`（原生或混沌模式）：女神无感知能力，调用 `peek()` 返回 `PEEK_DISABLED`。
-  - `goddess.can_peek = true`（地狱模式）：女神在允许感知的回合中，洗杯后拥有 **最多 1 次可选且无数值代价的感知机会**，工具为 `peek(dialogue?, voice_id?)`，是否使用完全由女神自主决定。
+  - `goddess.can_peek = true`（地狱模式）：女神在允许感知的回合中，三杯位置确定后拥有 **最多 1 次可选且无数值代价的感知机会**，工具为 `peek(dialogue?, voice_id?)`，是否使用完全由女神自主决定。
 - **规则轮次禁用感知（双侧透明可见）**：
   - 在 **梵诡规则选取轮次（`rule_selection_turn`）** 以及 **任意梵诡规则正在生效的轮次（`rule_active_turn`，即 `goddess.active_rules` 非空）**，以及「不许偷看」已成交的这一桌（`no_peek_deal`），女神均**不可调用 `peek()`**。
   - 上述禁用轮次中，系统不开放 `goddess_shuffle_window`；若仍调用 `peek()` 将返回错误码 **`PEEK_DISABLED_ON_RULE_TURN`**；同时双方状态快照中的 **`table.goddess_peek_blocked_reason`**（值为 `"rule_selection_turn"`、`"rule_active_turn"` 或 `"no_peek_deal"`，允许感知轮次为 `null`）及回合简报均透明显示禁用原因。
 - **唯一感知窗口（允许偷看的桌次，玩家出牌或锁杯前）**：
-  - **洗杯后窗口（`goddess_shuffle_window`，`window: "shuffle"`）** 在三杯位置确定后开放。按工具返回的窗口行动，无需等待画面提示。若杯位或酒水信息不完整，`peek()` 返回 `BOARD_STATE_UNSETTLED`，不消耗机会。仅在同一窗口仍开放时重试。
+  - **洗杯窗口（`goddess_shuffle_window`，`window: "shuffle"`）** 在三杯位置确定后开放。按工具返回的窗口行动，无需等待画面提示。若杯位或酒水信息不完整，`peek()` 返回 `BOARD_STATE_UNSETTLED`，不消耗机会。仅在同一窗口仍开放时重试。
   - 默认双方并行行动。玩家查看手牌、进入选杯界面或悬停都不会关闭窗口。**玩家一出牌（含催眠）或锁杯，立即停止接受本桌的偷看和主动推杯**。已经完成的偷看和推杯照常生效。
   - 调用 `pass_window()`，或用 `wait_next=true` 完成偷看、推杯或发言，都会关闭窗口。若此时还在洗杯，玩家等动画结束后再操作。
   - 本次感知记录洗杯时刻 3 杯的快照并保存于 `goddess.shuffle_peek_memory`；**窗口关闭后本桌不可再感知**（在 `goddess_turn` 调用 `peek()` 会返回 `PEEK_NOT_ALLOWED_IN_PHASE`，同一回合重复调用会返回 `ALREADY_PEEKED_THIS_TURN`）。若玩家随后使用酒诡卡（如调换、再洗、改变酒水、翻倍等），`shuffle_peek_memory` 不会自动更新，桌面上未饮用酒杯在 `goddess_turn` 中保持战争迷雾。
 - **感知信息边界**：
-  - **可见**：洗杯后感知那一刻桌面上各未饮用酒杯的**基础酒水种类**（`drink_id`、`drink_name`、`abv_default` 与 `position`）。
+  - **可见**：感知那一刻桌面上各未饮用酒杯的**基础酒水种类**（`drink_id`、`drink_name`、`abv_default` 与 `position`）。
   - **不可见**：玩家随后通过酒诡卡造成的任何改动、附加的卡牌效果与倍率（如「恶魔的祝福」产生的 `modifiers` 与 `effective_abv`），以及玩家「查验」查出的结果。
 - **公开通知机制（零数值代价）**：
   - 偷看成功后，系统立即发出公开事件 `goddess_peeked`（不含酒水内容），并更新双方可见的 `table.goddess_peeked_this_turn.shuffle`。动画期间发生的偷看，等杯子落稳或玩家开始操作时再显示粉红眼睛、横幅和相关台词。
@@ -276,7 +276,7 @@
 
 | 项目 | 规则 |
 | :--- | :--- |
-| 发动时机 | 地狱模式下允许感知的回合，女神在洗杯后窗口（`goddess_shuffle_window`）调用 `peek()` **之后**，可选调用 `push_glass(glass_index)`，把 1 只杯子推到玩家面前。可以不用。吧台交易逼出的推杯例外：在玩家出牌阶段进行，不要求偷看，也不受洗杯后窗口限制（见第 8.4 节）。 |
+| 发动时机 | 地狱模式下允许感知的回合，女神在洗杯窗口（`goddess_shuffle_window`）调用 `peek()` **之后**，可选调用 `push_glass(glass_index)`，把 1 只杯子推到玩家面前。可以不用。吧台交易逼出的推杯例外：在玩家出牌阶段进行，不要求偷看，也不受洗杯窗口限制（见第 8.4 节）。 |
 | 普通额度 | 女神 A、B、C 醉酒阶段各有 **1 次**，全局最多 3 次普通推杯。`dare.uses_remaining` 表示当前阶段的额度。已用额度不会因阶段切换而刷新，未用额度只能在对应阶段使用。主动与付费推杯共用普通额度。 |
 | 「吻我」奖励 | 成功选中「吻我」后，女神额外获得 **1 次**主动推杯机会（`dare.bonus_uses_remaining`），可在本局地狱模式下跨阶段使用。主动推杯先用当前阶段的普通额度，付费推杯只能用普通额度。 |
 | 不可发动 | 规则选取轮次与梵诡生效轮次（此时本就不能感知，见第 7.3 节）；本桌已生效「选这个」或「这回合你先选」时。 |
@@ -400,7 +400,7 @@
 | 玩家 | `choose_hypnosis_effect(effect, target_position?, dialogue?, wait_next?)` | 普通催眠成功后选 1 个效果，`force_glass` 需 `target_position`。 |
 | 玩家 | `offer_deal(deal_kind, price, text?, dialogue?, wait_response?)` | `deal_kind` 为 `dialogue` / `dare` / `no_peek`；`dialogue` 需 `text`。异步，不阻断锁杯。 |
 | 玩家 | `respond_deal_counter(deal_id, accept, dialogue?, wait_response?)` | 回应女神还价。 |
-| 女神 | `push_glass(glass_index, dialogue?, voice_id?, wait_next?)` | 洗杯后窗口内 `peek()` 后发动「这杯我敢留」；或交易逼敢留成交后（`dare.status == "awaiting_push"`）在玩家出牌阶段挑杯。 |
+| 女神 | `push_glass(glass_index, dialogue?, voice_id?, wait_next?)` | 洗杯窗口内 `peek()` 后发动「这杯我敢留」；或交易逼敢留成交后（`dare.status == "awaiting_push"`）在玩家出牌阶段挑杯。 |
 | 女神 | `respond_deal(deal_id, decision, counter_price?, dialogue?, voice_id?)` | `accept` / `reject` / `counter`；异步，不要求轮到女神。 |
 | 女神 | `select_glass`（原有） | 「这回合你先选」时女神沿用原有选杯，只能选 `goddess_allowed_positions` 内的杯子。 |
 
@@ -412,7 +412,7 @@
 | `HYPNOSIS_NOT_PLAYABLE` | 没卡 / 醉酒度不足 / 本桌已打过 / 非出牌阶段 / 诡计税付不起（`message` 写明原因）。 |
 | `HYPNOSIS_NO_PENDING_CHOICE` | 当前没有等待选效果的成功判定。 |
 | `EFFECT_NOT_ALLOWED` | 「吻我」已用、与已打出的原生卡互斥、杯位非法等。 |
-| `DARE_NOT_ALLOWED` | 当前不是地狱模式、没有可用的敢留额度、本桌已推杯、本桌已生效「选这个」/「这回合你先选」，或不在洗杯后窗口且没有等待推杯的交易。 |
+| `DARE_NOT_ALLOWED` | 当前不是地狱模式、没有可用的敢留额度、本桌已推杯、本桌已生效「选这个」/「这回合你先选」，或不在洗杯窗口且没有等待推杯的交易。 |
 | `DEAL_NOT_ALLOWED` | 女神由游戏接管、本桌已开过价、本局已成交 2 笔、已有待回应交易，或 `dare` 开价条件不满足。 |
 | `DEAL_NOT_FOUND` | 交易不存在或已不在等待你回应。 |
 | `INVALID_PRICE` | 价格低于 10，或还价不高于原价。 |

@@ -32,6 +32,8 @@ To also enable the diagnostic `BacchusProbe` reflection mod:
 
 ## Deploy or update TipsyGoddessMCP
 
+For an existing Git checkout on `main`, run `git pull --ff-only` first. For a ZIP installation, extract a fresh copy and run the commands from its root.
+
 The installer above sets up the loader and the optional probe. Run these commands from the repository root with the game closed to install the gameplay mod.
 
 ```powershell
@@ -40,6 +42,8 @@ uv sync --locked --extra dev --python 3.12
 ```
 
 Pass the same `-GameRoot` to both scripts for a non-default Steam library. The deployer mirrors Lua and assets into the mod folder, removes stale files from those two destinations, generates the launch helpers and enables the mod. Keep working art outside the deployed folder. To disable the mod use `deploy_mod.ps1 -Disable`.
+
+After restarting, open **F5 → 连接与控制 → 催眠卡皮肤**. Check that both skins are available. The [asset list](../../docs/hypnosis_animation_brief.md#skin-files) pairs each hand texture with its success and failure videos.
 
 Deploy both mods together. The game suppresses controller input while a modal input lock is held. TipsyGoddessInput runs in its own Lua state and only publishes a timestamp for the left mouse button, Enter, Escape, Left, Right and F5–F10. It does not read text, manipulate game objects or write files. TipsyGoddessMCP consumes new signals on EngineTick. Its own Lua state must never register key callbacks. Keep the synchronous UE4SS callback and EngineTick on the supported build. Both hold the [same execution mutex](https://github.com/UE4SS-RE/RE-UE4SS/blob/e88ee20e/UE4SS/src/Mod/LuaMod.cpp#L4149-L4156). The asynchronous callback lacks that guard.
 

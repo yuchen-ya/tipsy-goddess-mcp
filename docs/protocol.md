@@ -308,7 +308,7 @@ When `debug.omniscient == false`:
    - Strips `target_glass` (and target glass drink details) from `trick_card_played` events AND from `player.tricks_used[]` entries (retaining `card_id` & `card_name`).
    - Exposes `goddess.shuffle_peek_memory` (base drinks captured at shuffle time).
 
-### 5.2 Post-Shuffle Single-Peek Window (`goddess_optional_window`) & Rule-Turn Restriction
+### 5.2 Single-Peek Window (`goddess_optional_window`) & Rule-Turn Restriction
 
 - Lua may open the window during `ShuffleDrinksOnBoard` when the Hell Mode Goddess is active and peeking is allowed. Two consecutive live reads must show the same three hidden, unconsumed drinks at distinct positions. The usual post-shuffle path can open the window if the early check did not. Both paths share one opportunity per turn. By default the window overlaps `player_turn` and `player_select_glass`. Playing a card (including hypnosis) or committing a glass closes it immediately. Browsing the hand or entering glass selection leaves it open.
 - **Rule-turn peek restriction (`table.goddess_peek_blocked_reason`)**:
@@ -346,6 +346,17 @@ When the user changes the relevant UMG settings, Lua increments `ui_settings.seq
 - On a game-session change, the MCP server resets fast-forward and restores the startup value of `pure_battle_mode`. Selecting Native in the UI turns off Pure Battle. Normal title actions clear both toggles.
 
 ---
+
+<a id="trick-movie-probe"></a>
+
+### 5.5 Player wait during a native trick animation
+
+When UE4SS cannot read the native skill widget or media state, Lua keeps the widget mounted while it awaits the native completion callback. After **15 consecutive seconds of failed checks** for the same play, Lua emits one player-only `trick_movie_probe_timeout` event with `elapsed_seconds`, `match_id`, `round_number` and `turn_number`. A long animation alone does not trigger this event.
+
+An unread event can wake the player’s `wait_for_turn` or the `next_turn` nested in an action response. The player must be unpaused and in the same match, round and turn, in `round_settlement` with no active seat or decision. A subsequent `trick_card_played` supersedes an older fault.
+
+- Read `status` on the wait result. An action can be acknowledged successfully while `next_turn.status` is `trick_movie_probe_timeout`.
+- Check the game and refresh with `get_state`. Do not replay the card. Resume from the next valid decision and its `legal_actions`. Reporting the fault neither ends playback nor forces a turn change.
 
 ## 6. `cmd_<server_session>_<seat>_<seq:08d>.json` Schema (MCP Server → Lua Bridge)
 
@@ -403,7 +414,7 @@ Lua can offer `goddess_propose_rule` during the end-of-turn or draw animation an
 3. If `table.goddess_peeked_this_turn.shuffle == true` -> emit ACK `status = "error"`, `error_code = "ALREADY_PEEKED_THIS_TURN"`.
 4. If `params.window == "shuffle"`:
    - Verify `goddess_optional_window.open == true` AND `goddess_optional_window.window_id == cmd.decision_id`.
-   - If the player has already locked a glass / closed the window -> emit ACK `status = "error"`, `error_code = "WINDOW_CLOSED"`.
+   - If the player has already played a card, locked a glass or otherwise closed the window -> emit ACK `status = "error"`, `error_code = "WINDOW_CLOSED"`.
    - Recheck the three unconsumed glasses, distinct positions and drink IDs. If incomplete, return `BOARD_STATE_UNSETTLED` without spending the peek. Retry only while the same window is open.
    - On success, set `table.goddess_peeked_this_turn.shuffle = true`, capture the base drinks in `goddess.shuffle_peek_memory`, emit public `goddess_peeked` without drink contents and acknowledge the command. During the shuffle animation, defer the banner, push highlight, dialogue and voice until the glasses settle or player input begins.
 5. Calling `peek()` during `goddess_turn` (`params.window == "select"`) is disallowed under the single post-shuffle peek rule -> emit ACK `status = "error"`, `error_code = "PEEK_NOT_ALLOWED_IN_PHASE"`.
@@ -581,7 +592,7 @@ New `tool` values. Each entry is the usual object whose `tool` is the token stri
 | `player` | `choose_hypnosis_effect` | `directives.hypnosis.pending_effect_choice == true` |
 | `player` | `offer_deal` | `player_choose_drinks` (only `no_peek` when peeking is permitted) or `player_turn` (`dialogue` / `dare`), deals enabled, no pending deal, `deals_this_deal < 1`, `deals_accepted_this_match < 2`, `player.coins >= 10` |
 | `player` | `respond_deal_counter` | `pending_deal.state == "awaiting_player"` |
-| `goddess` | `push_glass` | Either (a) dare enabled, open `goddess_shuffle_window`, the Goddess has already `peek()`ed in this window, `dare.uses_remaining > 0`, no `force_glass` / `goddess_first` on this table; or (b) `dare.status == "awaiting_push"` after an accepted `dare` deal (during `player_turn`; no peek and no shuffle window required) |
+| `goddess` | `push_glass` | Either (a) dare enabled, open `goddess_shuffle_window`, the Goddess has already `peek()`ed in this window, a regular or bonus use remains, no `force_glass` / `goddess_first` on this table; or (b) `dare.status == "awaiting_push"` after an accepted `dare` deal (during `player_turn`; no peek and no shuffle window required) |
 | `goddess` | `respond_deal` | `pending_deal.state == "awaiting_goddess"` (any phase; asynchronous) |
 
 Existing entries are filtered **in Lua** (the server does not recompute them):
