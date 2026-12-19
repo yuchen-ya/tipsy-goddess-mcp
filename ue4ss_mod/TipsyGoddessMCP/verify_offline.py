@@ -2143,7 +2143,7 @@ def _run_menu_entry_suite(lua) -> list[str]:
                             if e.tab == "pure_battle" then n_pb_bars = n_pb_bars + 1 end
                         end
                     end
-                    assert(n_ai_bars == 8, "8 connection rows (4 left + 4 right), got " .. n_ai_bars)
+                    assert(n_ai_bars == 9, "9 connection rows (5 left + 4 right), got " .. n_ai_bars)
                     assert(n_pb_bars == 17, "17 Pure Battle bar rows (6 left + 11 temp souls), got " .. n_pb_bars)
                     assert(page.title_txt.text == "模式与纯对战" and page.title_txt ~= nil, "unified page title")
                     tick(0.4)
@@ -2390,6 +2390,10 @@ def _run_menu_entry_suite(lua) -> list[str]:
                     tick(0.4)
                     ui:on_ai_settings_clicked("tab:control")
                     assert(page.rows.pb_config.bar.vis == 0 and not page.rows.pb_config.hidden, "纯对战配置 row shown on connection tab")
+                    local skin = page.rows.hypnosis_skin
+                    assert(skin.bar.vis == 0 and skin.txt.text == "动态爱心", "control tab shows the default hypnosis skin")
+                    ui:on_ai_settings_clicked("hypnosis_skin")
+                    assert(skin.txt.text == "原版漩涡", "skin label updates immediately after switching")
                     assert(page.rows.primary.hidden == true, "primary CTA hidden on AI tab during match")
                     input_calls = {}
                     ui:on_ai_settings_clicked("pb_config")
