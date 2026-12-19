@@ -723,6 +723,28 @@ function action_executor:open_goddess_shuffle_window()
     return win_id
 end
 
+-- A positive --shuffle-hold explicitly delays MCP publication. Normal play
+-- keeps the same window alongside the player's card and glass decisions.
+function action_executor:publish_after_shuffle(publish)
+    if not self.shuffle_window_offered_this_turn and not self.player_used_trick_this_turn
+        and not self.player_glass_locked and self.ipc:is_goddess_can_peek()
+        and self.ipc:is_seat_mcp_active("goddess") and not self.ipc:is_seat_paused("goddess")
+        and not self:is_peek_blocked_by_rule_turn(nil) then
+        self:open_goddess_shuffle_window()
+    end
+    local window = self.goddess_optional_window
+    if window and window.open and self.ipc:is_seat_mcp_active("player") then
+        local hold = self.ipc:get_shuffle_window_hold_seconds()
+        if hold > 0 then
+            self.pending_shuffle_release_fn = publish
+            self.pending_shuffle_release_win_id = window.window_id
+            self.pending_shuffle_release_deadline = os.clock() + hold
+            return
+        end
+    end
+    publish()
+end
+
 function action_executor:close_goddess_optional_window(release_player_turn)
     if self.goddess_optional_window and self.goddess_optional_window.open == true then
         self.goddess_optional_window.open = false
@@ -1766,9 +1788,7 @@ function action_executor:install_cpp_override_hooks()
     local notify_trick_fn = overrides.notify_trick_used_fn
         or "/Script/Bacchus.BCS_MainGameSubsystem:NotifyTrickUsed"
     self:register_hook_once(notify_trick_fn, function(_, skill_param)
-        self.player_used_trick_this_turn = true
-        -- Immediately close post-shuffle peek window if player already used a trick card!
-        self:close_goddess_optional_window(false)
+        self:commit_player_card()
         local asset = skill_param and skill_param:get()
         if is_valid(asset) then
             self.last_notified_trick_asset = asset
@@ -1885,8 +1905,8 @@ function action_executor:install_blueprint_ability_hooks()
     -- Pattern A PRIMARY live-verified hooks on GA_Fam_SelectGlass_C (runs on Bartender.AbilitySystem):
     -- 1. If GA_MainGameState_SelectGlassBartender_C is currently held awaiting MCP Goddess decision,
     --    immediately cancel GA_Fam_SelectGlass_C too so native AI never touches any glass during hold!
-    -- 2. When MCP Goddess commits a glass, pre-hook GA_Fam_SelectGlass_C:Select(GlassParam) to
-    --    override GlassParam with the exact MCP-chosen glass while keeping all native animations/Cheer!
+    -- 2. The Blueprint hook can fire AFTER the native glass selected itself.
+    --    Correct that selection in the same frame, before SelectedGlassBoth and pickup.
     if goddess_abs.select_glass and self:load_or_find_class(goddess_abs.select_glass) then
         self:register_hook_once(goddess_abs.select_glass .. ":K2_ActivateAbility", function(ctx)
             local fam_ab = ctx and ctx:get()
@@ -1941,12 +1961,21 @@ function action_executor:install_blueprint_ability_hooks()
             if policy.inject_buffered_glass and is_valid(self.buffered_goddess_glass) then
                 local chosen = self.buffered_goddess_glass
                 self.buffered_goddess_glass = nil
-                pcall(function()
-                    if glass_param and glass_param.set then
-                        glass_param:set(chosen)
+                local picked = glass_param:get()
+                if not same_uobj(picked, chosen) then
+                    glass_param:set(chosen)
+                    local game = safe_find_first("BCS_MainGameSubsystem")
+                    local bartender = safe_prop(game, "Bartender", nil)
+                    -- Only undo this first native pick, never a player's glass or
+                    -- the second glass of Bell of Confusion.
+                    if is_valid(bartender) and same_uobj(safe_prop(picked, "SelectedBy", nil), bartender)
+                        and not is_valid(safe_prop(chosen, "SelectedBy", nil)) then
+                        picked:Deselect()
+                        picked.IsSelected = false
+                        chosen:Select(bartender)
+                        self:log("Corrected native Goddess pick before the pickup animation.")
                     end
-                end)
-                self:log("Overrode GA_Fam_SelectGlass_C:Select(Glass) with MCP-chosen glass!")
+                end
                 self:record_timeline("native_ability_commit", {
                     native_ability = "GA_Fam_SelectGlass:Select",
                     native_stage = "commit",
@@ -2102,52 +2131,7 @@ function action_executor:install_blueprint_ability_hooks()
                 end
                 -- Cups have landed: flush any deferred Stage-1 peek banner / push glow / dialogue naturally!
                 self:flush_deferred_shuffle_visuals("glasses_settled")
-                -- If Stage-1 early shuffle window is STILL open (AI still thinking), attach release gate
-                -- to the existing window instead of opening a duplicate window!
-                if self.goddess_optional_window and self.goddess_optional_window.open == true then
-                    if self.phase ~= "round_settlement" then
-                        self:set_phase("round_settlement")
-                    end
-                    local cfg_hold = self.ipc and self.ipc:get_shuffle_window_hold_seconds() or 0.0
-                    local max_hold_s = (cfg_hold and cfg_hold > 0.01) and cfg_hold or 45.0
-                    self.pending_shuffle_release_fn = publish_player_turn
-                    self.pending_shuffle_release_win_id = self.goddess_optional_window.window_id
-                    self.pending_shuffle_release_deadline = os.clock() + max_hold_s
-                    self:log(string.format(
-                        "Attached post-shuffle player_turn gate to in-flight early window (%s, safety_cap=%.1fs).",
-                        tostring(self.goddess_optional_window.window_id),
-                        max_hold_s
-                    ))
-                    return
-                end
-                -- Hell Mode (Balanced Single-Peek Gate): fallback open if early shuffle window did not run!
-                local peek_blocked, peek_block_reason = self:is_peek_blocked_by_rule_turn(nil)
-                if self.ipc
-                    and self.ipc:is_goddess_can_peek()
-                    and self.ipc:is_seat_mcp_active("goddess")
-                    and (not peek_blocked)
-                    and (not self.shuffle_window_offered_this_turn)
-                    and (not self.player_used_trick_this_turn) then
-                    if self.phase ~= "round_settlement" then
-                        self:set_phase("round_settlement")
-                    end
-                    local win_id = self:open_goddess_shuffle_window()
-                    local cfg_hold = self.ipc:get_shuffle_window_hold_seconds()
-                    local max_hold_s = (cfg_hold and cfg_hold > 0.01) and cfg_hold or 45.0
-                    self.pending_shuffle_release_fn = publish_player_turn
-                    self.pending_shuffle_release_win_id = win_id
-                    self.pending_shuffle_release_deadline = os.clock() + max_hold_s
-                    self:log(string.format(
-                        "Holding player_turn for post-shuffle Goddess perception window (%s, safety_cap=%.1fs).",
-                        tostring(win_id),
-                        max_hold_s
-                    ))
-                    return
-                elseif peek_blocked and self.ipc and self.ipc:is_goddess_can_peek() then
-                    self.shuffle_window_offered_this_turn = true
-                    self:log("Skipping post-shuffle Goddess peek window (" .. tostring(peek_block_reason) .. ").")
-                end
-                publish_player_turn()
+                self:publish_after_shuffle(publish_player_turn)
             end
             -- Gate initial player_turn publish until ShuffleDrinksOnBoard & BP_Glass locations settle!
             self:defer_gt(200, try_publish_turn)
@@ -2160,7 +2144,13 @@ function action_executor:install_blueprint_ability_hooks()
             if self.trick_movie and same_uobj(self.trick_movie.ability, ability) then
                 self.trick_movie = nil
             end
-            self:close_goddess_optional_window()
+        end)
+        -- A card can start a movie or a target picker before NotifyTrickUsed.
+        local select_card = self:bp_sym("select_trick_card_fn", "OnSelected_Card")
+        self:register_hook_once(states.select_trick_card .. ":" .. select_card, function(ctx, asset)
+            if same_uobj(self.active_abilities.select_trick_card, ctx:get()) and is_valid(asset:get()) then
+                self:commit_player_card()
+            end
         end)
         self:register_hook_once(states.select_trick_card .. ":On End Skill Item Movie", function(ctx)
             self.last_trick_card_clock = os.clock()
@@ -2193,7 +2183,7 @@ function action_executor:install_blueprint_ability_hooks()
             self.active_abilities.select_glass_player = ability
             self.trick_ends_player_turn_until = 0.0
             self:flush_deferred_shuffle_visuals("select_glass_player")
-            self:close_goddess_optional_window()
+            -- Skipping the hand is not a lock. Keep the window until Select(Player).
             self:record_timeline("native_ability_enter", {
                 native_ability = "SelectGlassPlayer",
                 native_stage = "enter",
@@ -3782,6 +3772,7 @@ function action_executor:execute_play_trick_card(card_index, target_glass)
     local bump_delay_ms = is_turn_ending_card and 12000 or (is_movie_card and 6200 or 1800)
 
     local function mark_trick_busy()
+        self:commit_player_card()
         self.trick_effect_busy_until = os.clock() + (bump_delay_ms / 1000.0)
         if is_twohand_card then
             self.twohand_active_this_turn = true
@@ -4715,14 +4706,17 @@ function action_executor:handle_command(seat, cmd)
         return
     end
 
-    -- pass_window closes the post-shuffle Goddess perception window and releases player_turn immediately.
+    -- A late pass cannot close the following table.
     if action == "pass_window" then
         if seat ~= "goddess" then
             ack_err("INVALID_ACTION", "Only 'goddess' seat can call pass_window.")
             return
         end
-        self:close_goddess_optional_window(true)
-        ack_ok("Passed post-shuffle perception window; entering player turn.")
+        local window = self.goddess_optional_window
+        if window and window.window_id == decision_id then
+            self:close_goddess_optional_window(true)
+        end
+        ack_ok("Passed post-shuffle perception window.")
         return
     end
 
@@ -4859,7 +4853,7 @@ function action_executor:directive_phase()
         if ok and visible then return "player_choose_drinks" end
     end
     local ow = self.goddess_optional_window
-    if ow and ow.open == true then
+    if ow and ow.open and self.phase ~= "player_turn" and self.phase ~= "player_select_glass" then
         return "goddess_shuffle_window"
     end
     return self.phase
@@ -5612,6 +5606,11 @@ end
 
 -- ---------------------------------------------------------------- player card / glass lock
 
+function action_executor:commit_player_card()
+    self.player_used_trick_this_turn = true
+    self:close_goddess_optional_window()
+end
+
 --- Any card a Player actually ran (human click or MCP play_trick_card), via NotifyTrickUsed.
 function action_executor:on_player_card_played(asset)
     if not is_valid(asset) then
@@ -5756,6 +5755,7 @@ function action_executor:on_player_glass_select(glass, selector_param, main_game
         return
     end
     self.player_glass_locked = true
+    self:close_goddess_optional_window()
     local d = self.directives
     local available = self:available_glass_positions()
     -- Dare: taking another glass without having played a card locks her into her own pushed glass
@@ -6256,6 +6256,7 @@ function action_executor:do_play_hypnosis(opts)
     if not res.ok then
         return res
     end
+    self:commit_player_card()
     if (tonumber(res.trick_tax_cost) or 0) > 0 then
         self:add_coins(-res.trick_tax_cost)
     end
@@ -7185,7 +7186,6 @@ function action_executor:tick_pure_battle_mode()
         and self.phase == "round_settlement"
         and self.active_seat == nil
         and self.pending_shuffle_release_fn == nil
-        and not (self.goddess_optional_window and self.goddess_optional_window.open == true)
         and self.goddess_hold == nil then
         if self.settlement_since_clock <= 0 then
             self.settlement_since_clock = now
@@ -7255,33 +7255,12 @@ function action_executor:tick_pure_battle_mode()
                         end
                         self.active_abilities.select_trick_card = ga
                         self.settlement_since_clock = 0.0
-                        local peek_blocked_wd, peek_block_reason_wd = self:is_peek_blocked_by_rule_turn(nil)
-                        if self.ipc and self.ipc:is_goddess_can_peek()
-                            and self.ipc:is_seat_mcp_active("goddess")
-                            and (not peek_blocked_wd)
-                            and (not self.shuffle_window_offered_this_turn)
-                            and (not self.player_used_trick_this_turn)
-                            and (not self.goddess_peeked_this_turn or not self.goddess_peeked_this_turn.shuffle)
-                            and (not self.goddess_optional_window or not self.goddess_optional_window.open) then
-                            local win_id = self:open_goddess_shuffle_window()
-                            local cfg_hold = self.ipc:get_shuffle_window_hold_seconds()
-                            local max_hold_s = (cfg_hold and cfg_hold > 0.01) and cfg_hold or 45.0
-                            self.pending_shuffle_release_fn = function()
-                                if self.goddess_hold ~= nil or self.phase ~= "round_settlement" then
-                                    return
-                                end
-                                if not is_valid(self.active_abilities.select_trick_card) then
-                                    return
-                                end
-                                self:set_phase("player_turn", { force_new_decision = true })
+                        self:publish_after_shuffle(function()
+                            if self.phase == "round_settlement" and self.goddess_hold == nil
+                                and same_uobj(self.active_abilities.select_trick_card, ga) then
+                                self:publish_player_input("player_turn")
                             end
-                            self.pending_shuffle_release_win_id = win_id
-                            self.pending_shuffle_release_deadline = os.clock() + max_hold_s
-                            self:log("[Watchdog] Recovered stuck round_settlement -> goddess_shuffle_window (holding player_turn)!")
-                            return
-                        end
-                        self:set_phase("player_turn", { force_new_decision = true })
-                        self:log("[Watchdog] Recovered stuck round_settlement -> player_turn from settled SelectTrickCard_C!")
+                        end)
                         return
                     elseif (not settlement_busy) and (not choise_prompt_visible) and gname == "GA_MainGameState_SelectGlassPlayer_C" and glass_cnt >= 1 then
                         if self.skip_player_glass_active then

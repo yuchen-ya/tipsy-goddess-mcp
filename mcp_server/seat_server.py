@@ -707,12 +707,10 @@ def build_seat_server(
             description=(
                 "Hell Mode (`goddess.can_peek=true`): perceive the base drinks "
                 "(`drink_id`, `drink_name`, `abv_default`, `position`) in each unconsumed glass. "
-                "Allowed at most ONCE per turn, strictly during `goddess_shuffle_window` right after "
-                "shuffle BEFORE the player plays any trick cards (NOT allowed during `goddess_turn`). "
-                "Does NOT reveal player-applied modifiers/multipliers, and immediately emits public "
-                "event `goddess_peeked`. Defaults to `wait_next=false` so you can follow up with "
-                "`say_dialogue(..., wait_next=true)` or `pass_window(wait_next=true)` to enter `player_turn` "
-                "(or pass `wait_next=true` directly to peek and enter `player_turn` in one call)."
+                "Once per turn in `goddess_shuffle_window`. The player acts concurrently and closes "
+                "the window by playing a card or locking a glass. Emits public `goddess_peeked`. "
+                "Use the default `wait_next=false` to follow up with a push while still open. "
+                "Use `wait_next=true` to peek and close immediately."
             ),
         )
         async def peek(

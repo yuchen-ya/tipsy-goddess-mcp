@@ -122,7 +122,7 @@ Updated on seat claim/release, mode/debug change, command enqueue, and every **2
 - `pure_battle_mode` (`bool`, default `false`): Continuous tabletop duel mode (entered via native Title Menu `"纯对战模式"` or `--pure-battle`; skips 3D bar exploration and loops cleanly back to the table on match end). **Does NOT enable fast-forward or auto-skip.**
 - `fast_forward` (`bool`, default `false`): Opt-in AI-vs-AI speed mode (`--fast-forward` or in-game `AI快进` toggle). Strictly decoupled from `pure_battle_mode`; when `false` (all human play), Lua MUST NOT call `SetFastForward(true)`, `pc:OnNext()`, `RequestSkip()`, or auto-click non-decision UI!
 - `goddess_can_peek` (`bool`, default `false`): Enable **Hell Mode** post-shuffle Goddess `peek()` (at most once per eligible turn; disabled on rule-selection and rule-active turns).
-- `shuffle_window_hold_seconds` (seconds, default `0.0`) caps the wait once Lua is ready to publish `player_turn`. Values above `0.01` set the cap explicitly. Smaller values and `0.01` use the built-in 45-second cap.
+- `shuffle_window_hold_seconds` defaults to `0.0` for concurrent play. A positive value delays publication of the MCP player turn for up to that many seconds. Human input stays live.
 - `public_history` (`bool`, default `true`): Populate and expose A4 public tabletop history (`drink_history`, `special_drinks_drunk`, `tricks_used`, `reroll_cost`) to both seats.
 - `voice_enabled` (`bool`, default `true`): Enable official Femme Soule voice asset resolution & playback (`/Game/Bacchus/Audio/Voice/<asset>`).
 - `ui_settings_bridge_id` identifies the Lua session whose settings were acknowledged. It is null until the first snapshot.
@@ -310,7 +310,7 @@ When `debug.omniscient == false`:
 
 ### 5.2 Post-Shuffle Single-Peek Window (`goddess_optional_window`) & Rule-Turn Restriction
 
-- Lua may open the window during `ShuffleDrinksOnBoard` when the Hell Mode Goddess is active and peeking is allowed. Two consecutive live reads must show the same three hidden, unconsumed drinks at distinct positions. The usual post-shuffle path can open the window if the early check did not. Both paths share one opportunity per turn.
+- Lua may open the window during `ShuffleDrinksOnBoard` when the Hell Mode Goddess is active and peeking is allowed. Two consecutive live reads must show the same three hidden, unconsumed drinks at distinct positions. The usual post-shuffle path can open the window if the early check did not. Both paths share one opportunity per turn. By default the window overlaps `player_turn` and `player_select_glass`. Playing a card (including hypnosis) or committing a glass closes it immediately. Browsing the hand or entering glass selection leaves it open.
 - **Rule-turn peek restriction (`table.goddess_peek_blocked_reason`)**:
   - `table.goddess_peek_blocked_reason` (`"rule_selection_turn" | "rule_active_turn" | "no_peek_deal" | null`) is transparently exposed to **both** seats (and surfaced in turn briefs when non-null).
   - On any round where a Femme rule proposal was triggered/selected this cycle (`"rule_selection_turn"`) or any Femme rule is actively in effect (`"rule_active_turn"`, i.e. `goddess.active_rules` is non-empty), Lua MUST NOT open `goddess_optional_window` (`goddess_shuffle_window`), and both Lua and the MCP Server MUST reject `peek()` with `error_code = "PEEK_DISABLED_ON_RULE_TURN"`.
@@ -642,7 +642,7 @@ After 「吻我」 (`kiss_sync`), while the Goddess is AI-controlled, each resol
 
 #### `push_glass` and dare resolution
 
-On a successful post-shuffle push, `wait_next=true` sends `close_shuffle_window=true` and releases the player immediately. With `wait_next=false` the Goddess can still speak or call `pass_window`. A paid push has no shuffle window.
+On a successful post-shuffle push, `wait_next=true` sends `close_shuffle_window=true` and ends any configured MCP hold. With `wait_next=false` the Goddess can still speak or call `pass_window`. A paid push has no shuffle window.
 
 - Validation (normal push): dare enabled; `goddess_shuffle_window` open and she has peeked in it (`WRONG_PHASE`); `dare.uses_remaining` or `dare.bonus_uses_remaining` greater than zero, no push yet on this table, no `force_glass` / `goddess_first` on this table (`DARE_NOT_ALLOWED`); board sane (`BOARD_STATE_UNSETTLED`).
 - Effect: `dare.status = "active"`, `active_position` set, `dare_pushed {position, via_deal}`. An active push decrements the first available quota, ordinary then bonus. An accepted deal spent its quota at acceptance. The pushed glass gets the crimson mark 「她推了这杯：直接拿别杯可锁她喝它」.

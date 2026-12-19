@@ -619,7 +619,7 @@ def test_shuffle_waits_for_three_stable_glasses_and_rechecks_at_peek(tmp_path: P
     assert env.exec.shuffle_peek_memory.turn == env.main_game.CurrentTurn
 
 
-def test_stage1_in_flight_window_attaches_release_gate_on_select_trick_card(tmp_path: Path) -> None:
+def test_stage1_shuffle_overlaps_player_input_until_glass_lock(tmp_path: Path) -> None:
     env = _make_lua_env(tmp_path)
     life = env.exec.cfg.assets.lifecycle_abilities
     states = env.exec.cfg.assets.state_abilities
@@ -636,16 +636,44 @@ def test_stage1_in_flight_window_attaches_release_gate_on_select_trick_card(tmp_
     env.fire_hook(states.select_trick_card + ":K2_ActivateAbility", trick_ab)
     env.flush_deferred()
 
-    # Same window stays open (no duplicate!) and player_turn is gated until Goddess passes
+    # Both seats can act on the same table without waiting for each other.
     assert env.exec.goddess_optional_window.open is True
     assert env.exec.goddess_optional_window.window_id == early_win_id
-    assert env.exec.phase != "player_turn"
-
-    ack_pass = env.dispatch_cmd("goddess", {
-        "cmd_id": "c_pass", "seq": 1, "action": "pass_window", "decision_id": early_win_id, "params": {},
-    })
-    assert ack_pass.status == "ok"
     assert env.exec.phase == "player_turn"
+    assert env.exec.directive_phase(env.exec) == "player_turn"
+    env.fire_hook(states.select_trick_card + ":K2_OnEndAbility", trick_ab)
+    env.fire_hook(states.select_glass_player + ":K2_ActivateAbility", env.new_uobj("Picker"))
+    assert env.exec.goddess_optional_window.open
+    assert env.exec.phase == "player_select_glass"
+
+    def act(action, seq, params):
+        return env.dispatch_cmd("goddess", {
+            "cmd_id": f"c_{seq}", "seq": seq, "action": action,
+            "decision_id": early_win_id, "params": params,
+        })
+
+    assert act("peek", 1, {}).status == "ok"
+    env.glasses[1].Select(env.glasses[1], env.player)
+    assert not env.exec.goddess_optional_window.open
+    assert act("push_glass", 2, {"glass_index": 1}).error_code == "WINDOW_CLOSED"
+
+
+def test_quick_card_closes_peek_before_its_effect(tmp_path: Path) -> None:
+    env = _make_lua_env(tmp_path)
+    env.exec.on_new_deal(env.exec)
+    state = env.exec.cfg.assets.state_abilities.select_trick_card
+    trick = env.new_uobj("SelectTrickAb", {"bIsActive": True})
+    env.fire_hook(state + ":K2_ActivateAbility", trick)
+    env.flush_deferred()
+    window = env.exec.goddess_optional_window
+    assert window.open and env.exec.phase == "player_turn"
+    env.fire_hook(state + ":OnSelected_Card", trick, env.new_uobj("Card"))
+    assert not window.open
+    ack = env.dispatch_cmd("goddess", {
+        "cmd_id": "late_peek", "seq": 1, "action": "peek",
+        "decision_id": window.window_id, "params": {},
+    })
+    assert ack.error_code == "WINDOW_CLOSED"
 
 
 def test_stage1_blocked_by_no_peek_rule_turn_active_rule_and_non_hell(tmp_path: Path) -> None:
@@ -962,8 +990,12 @@ def test_stage3_early_goddess_turn_buffer_0ms_apply_and_fog_of_war(tmp_path: Pat
     bt_ab = env.new_uobj("SelectGlassBt", {"bIsActive": True})
     env.fire_hook(states.select_glass_bartender + ":K2_ActivateAbility", bt_ab)
     assert env.exec.goddess_hold is None
-    injected = env.fire_hook(g_abs.select_glass + ":Select", env.new_uobj("FamSel"), env.glasses[3])
-    assert injected._display_index == 1
+    # The real Blueprint can call Glass:Select before the Lua callback.
+    env.glasses[3].Select(env.glasses[3], env.bartender)
+    env.fire_hook(g_abs.select_glass + ":Select", env.new_uobj("FamSel"), env.glasses[3])
+    assert env.glasses[3].SelectedBy is None
+    assert env.glasses[2].SelectedBy._addr == env.bartender._addr
+    assert env.glasses[1].SelectedBy._addr == env.player._addr
 
 
 def test_hidden_preselected_glass_is_replaced_by_remaining_glass(tmp_path: Path) -> None:

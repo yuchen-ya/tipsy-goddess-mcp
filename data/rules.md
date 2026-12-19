@@ -228,10 +228,11 @@
 - **规则轮次禁用感知（双侧透明可见）**：
   - 在 **梵诡规则选取轮次（`rule_selection_turn`）** 以及 **任意梵诡规则正在生效的轮次（`rule_active_turn`，即 `goddess.active_rules` 非空）**，以及「不许偷看」已成交的这一桌（`no_peek_deal`），女神均**不可调用 `peek()`**。
   - 上述禁用轮次中，系统不开放 `goddess_shuffle_window`；若仍调用 `peek()` 将返回错误码 **`PEEK_DISABLED_ON_RULE_TURN`**；同时双方状态快照中的 **`table.goddess_peek_blocked_reason`**（值为 `"rule_selection_turn"`、`"rule_active_turn"` 或 `"no_peek_deal"`，允许感知轮次为 `null`）及回合简报均透明显示禁用原因。
-- **唯一感知窗口（非规则禁用轮次、洗杯混淆后、玩家未用牌前）**：
+- **唯一感知窗口（允许偷看的桌次，玩家出牌或锁杯前）**：
   - **洗杯后窗口（`goddess_shuffle_window`，`window: "shuffle"`）** 在三杯位置确定后开放。按工具返回的窗口行动，无需等待画面提示。若杯位或酒水信息不完整，`peek()` 返回 `BOARD_STATE_UNSETTLED`，不消耗机会。仅在同一窗口仍开放时重试。
+  - 默认双方并行行动。玩家查看手牌、进入选杯界面或悬停都不会关闭窗口。**玩家一出牌（含催眠）或锁杯，立即停止接受本桌的偷看和主动推杯**。已经完成的偷看和推杯照常生效。
   - 调用 `pass_window()`，或用 `wait_next=true` 完成偷看、推杯或发言，都会关闭窗口。若此时还在洗杯，玩家等动画结束后再操作。
-  - 本次感知记录洗杯时刻 3 杯的快照并保存于 `goddess.shuffle_peek_memory`；**之后进入玩家回合与女神回合后均不可再感知**（在 `goddess_turn` 调用 `peek()` 会返回 `PEEK_NOT_ALLOWED_IN_PHASE`，同一回合重复调用会返回 `ALREADY_PEEKED_THIS_TURN`）。若玩家随后使用酒诡卡（如调换、再洗、改变酒水、翻倍等），`shuffle_peek_memory` 不会自动更新，桌面上未饮用酒杯在 `goddess_turn` 中保持战争迷雾。
+  - 本次感知记录洗杯时刻 3 杯的快照并保存于 `goddess.shuffle_peek_memory`；**窗口关闭后本桌不可再感知**（在 `goddess_turn` 调用 `peek()` 会返回 `PEEK_NOT_ALLOWED_IN_PHASE`，同一回合重复调用会返回 `ALREADY_PEEKED_THIS_TURN`）。若玩家随后使用酒诡卡（如调换、再洗、改变酒水、翻倍等），`shuffle_peek_memory` 不会自动更新，桌面上未饮用酒杯在 `goddess_turn` 中保持战争迷雾。
 - **感知信息边界**：
   - **可见**：洗杯后感知那一刻桌面上各未饮用酒杯的**基础酒水种类**（`drink_id`、`drink_name`、`abv_default` 与 `position`）。
   - **不可见**：玩家随后通过酒诡卡造成的任何改动、附加的卡牌效果与倍率（如「恶魔的祝福」产生的 `modifiers` 与 `effective_abv`），以及玩家「查验」查出的结果。

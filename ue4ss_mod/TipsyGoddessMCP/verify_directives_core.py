@@ -597,8 +597,11 @@ def run_directives_suite(lua) -> list[str]:  # noqa: C901 - one linear scenario 
         ok, reason, code = call(d, "can_push_glass", ctx(phase="goddess_shuffle_window"))
         check(ok is False and code == "DARE_NOT_ALLOWED", "must peek first")
         check(call(d, "can_push_glass", ctx(hell_mode=False, **SW))[0] is False, "hell mode only")
-        check(call(d, "can_push_glass", ctx(phase="player_turn", peeked_this_window=True))[2] == "WRONG_PHASE",
-              "shuffle window only")
+        for phase in ("player_turn", "player_select_glass"):
+            check(call(d, "can_push_glass", ctx(phase=phase, peeked_this_window=True))[0],
+                  "the shuffle window overlaps player input")
+        check(call(d, "can_push_glass", ctx(phase="goddess_turn", peeked_this_window=True))[2] == "WRONG_PHASE",
+              "no push once the player has committed")
         check(call(d, "can_push_glass", ctx(**SW, glasses=["left", "left", "right"]))[2] == "BOARD_STATE_UNSETTLED",
               "unsettled board")
         r = one(d, "push_glass", "center", ctx(**SW, glasses=ALL3 + ["center"]))

@@ -83,8 +83,7 @@ function(w)
 
     -- ---- native game events (what the UE ability hooks would do) -------------------------------
     function G.new_deal(phase)
-        ex.goddess_optional_window = nil
-        ex.goddess_peeked_this_turn = { shuffle = false, select = false }
+        ex:reset_turn_peek_state()
         ex.active_abilities.select_trick_card = (phase == nil or phase == "player_turn")
             and { IsValid = w.valid, bIsActive = true, ["On Battle Start"] = function(self) self.bIsActive = false end } or nil
         ex.active_abilities.select_glass_player = nil
@@ -99,15 +98,10 @@ function(w)
         ex:set_phase(phase or "player_turn", { force_new_decision = true })
     end
 
-    -- what the round_settlement flow does once the glasses have settled: open the concurrent Hell Mode
-    -- window and hold player_turn behind it until she passes (Scripts/main.lua does the rest)
+    -- Real player input and the optional Goddess decision overlap by default.
     function G.open_shuffle_window()
-        ex.shuffle_window_offered_this_turn = false
         ex:set_phase("round_settlement", { force_new_decision = true })
-        ex:open_goddess_shuffle_window()
-        ex.pending_shuffle_release_fn = function()
-            ex:set_phase("player_turn", { force_new_decision = true })
-        end
+        ex:publish_after_shuffle(function() ex:publish_player_input("player_turn") end)
     end
 
     function G.expire_offer()
@@ -554,7 +548,7 @@ async def wire_scenario(game: LuaGame, tmp_dir: Path) -> list[str]:
                 check(peek.get("ok"), "peek before negotiation")
                 passing = asyncio.create_task(goddess_sess.call_tool(
                     "pass_window", {"wait_next": True, "wait_timeout_seconds": 3}))
-                await _wait_until(lambda: game.call("state")["phase"] == "player_turn", timeout=2,
+                await _wait_until(lambda: not game.call("state")["window"], timeout=2,
                                   errors=errors, label="player may offer after pass_window")
                 return passing
 
@@ -672,7 +666,7 @@ async def wire_scenario(game: LuaGame, tmp_dir: Path) -> list[str]:
             res = _tool_json(await goddess_sess.call_tool("pass_window", {"wait_next": False}))
             check(res.get("ok") is True, f"pass_window: {res.get('error_code')} {res.get('message', '')}")
             await _wait_until(lambda: game.call("state")["phase"] == "player_turn", timeout=4, errors=errors,
-                              label="pass_window releases the held player_turn")
+                              label="player turn remains active after pass_window")
             check(game.call("state")["window"] is False, say("the window is closed"))
             game.call("player_select", 2)  # he takes another glass without playing a card
             st = await _state(player_sess)
@@ -690,7 +684,7 @@ async def wire_scenario(game: LuaGame, tmp_dir: Path) -> list[str]:
                 "push_glass", {"glass_index": 2, "dialogue": "这杯我敢留。", "wait_timeout_seconds": 1}))
             w = game.call("state")
             check(res.get("ok") and not w["window"] and w["phase"] == "player_turn",
-                  say("default push releases the held player turn without the safety timeout"))
+                  say("default push closes the window without interrupting the player turn"))
             check(w.get("last_line") == "goddess:这杯我敢留。", say("push dialogue reaches the game"))
 
             # ---------------------------------------------------------------- 5. 这回合你先选

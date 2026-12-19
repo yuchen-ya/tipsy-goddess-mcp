@@ -78,7 +78,7 @@
 --
 -- Module 1 — 这杯我敢留
 --   d:can_push_glass(ctx) -> ok, reason|nil, error_code|nil
---        Normal path: hell_mode, ctx.peeked_this_window, phase goddess_shuffle_window (if given), quota left,
+--        Normal path: hell_mode, ctx.peeked_this_window, quota left,
 --        no dare this table, no force_glass/goddess_first on this table, player has not played a card, board OK.
 --        Deal path (dare.status == "awaiting_push", after a `dare` deal was accepted): quota already paid,
 --        peek NOT required, not bound to the shuffle window (phase player_turn or goddess_shuffle_window).
@@ -1454,7 +1454,8 @@ function D:can_push_glass(ctx)
         if not ok then
             return false, msg, code
         end
-        if ctx.phase ~= nil and ctx.phase ~= "goddess_shuffle_window" then
+        if ctx.phase ~= nil and ctx.phase ~= "goddess_shuffle_window"
+            and ctx.phase ~= "player_turn" and ctx.phase ~= "player_select_glass" then
             return false, "只能在洗杯偷看窗口推杯", "WRONG_PHASE"
         end
         if ctx.peeked_this_window ~= true then

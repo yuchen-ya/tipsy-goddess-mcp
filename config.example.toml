@@ -77,9 +77,8 @@ reset_hand_on_rematch = true
 # strictly in the post-shuffle window BEFORE the player plays any trick cards
 # (NOT during goddess_turn; publicly notifies the player; reveals base drinks only).
 can_peek = false
-# Safety timeout cap (seconds) for holding player_turn while Goddess finishes the
-# post-shuffle perception window (releases immediately on pass_window / say_dialogue / peek(wait_next=true)).
-# 0.0 uses the built-in 45s safety cap when Hell Mode + AI Goddess are active.
+# By default both seats act concurrently. Positive values delay only the MCP
+# player for up to this many seconds while the Goddess window is open.
 shuffle_window_hold_seconds = 0.0
 
 [info]
