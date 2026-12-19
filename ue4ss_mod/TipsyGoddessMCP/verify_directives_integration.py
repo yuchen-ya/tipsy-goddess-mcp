@@ -1956,6 +1956,66 @@ function(w)
                 and resumed.decision_counter == 1, "U5c: reattach to a visible, settled hand exactly once")
         end
 
+        -- U5d: a failed query is neither a stop signal nor permission to replay a card.
+        for _, ends_turn in ipairs({ false, true }) do
+            fresh_table("player_turn")
+            local ability, old_id = ex.active_abilities.select_trick_card, ex.decision_id
+            local old_hand = W.hand
+            W.hand = { ends_turn and w.pukey_card or check_card }
+            ability.OnSelected_Card = function() end
+            check(ex:execute_play_trick_card(0) and ex.trick_movie and ex.phase == "round_settlement",
+                "U5d: native card starts a tracked movie")
+            W.hand = old_hand
+            local failing, mounted, removed = true, true, 0
+            local media = { IsValid = valid, IsPlaying = function()
+                if failing then error("persistent media query failure") end
+                return true
+            end }
+            local widget = { IsValid = valid, IsInViewport = function() return mounted end,
+                RemoveFromParent = function() removed = removed + 1 end }
+            ex.skill_screen = { player = media, widget = widget, started_at = fake_now, played = true }
+            local function faults()
+                local count, last = 0, nil
+                for _, event in ipairs(ipc.pending_events) do
+                    if event.type == "trick_movie_probe_timeout" then count, last = count + 1, event end
+                end
+                return count, last
+            end
+            local before = faults()
+            ex:tick_deferred()
+            fake_now, failing = fake_now + 10, false
+            ex:tick_deferred()
+            failing = true
+            ex:tick_deferred()
+            fake_now = fake_now + 14
+            ex:tick_deferred()
+            check(faults() == before, "U5d: successful probe resets the failure interval")
+            for _, advance in ipairs({ 1, 20 }) do
+                fake_now = fake_now + advance
+                ex:tick_deferred()
+                local count, fault = faults()
+                check(count == before + 1 and fault.visibility == "player" and fault.data.elapsed_seconds == 15,
+                    "U5d: one player-only fault for sustained failure")
+                check(removed == 0 and ex.skill_screen and ex.trick_movie and not ex.trick_movie.finished
+                    and not ex:get_runtime_context().decision_id, "U5d: timeout must not advance native play")
+            end
+            mounted = false
+            local finish = u_reg[states_cfg.select_trick_card .. ":On End Skill Item Movie"].pre
+            finish(hctx(ability))
+            ex:tick_deferred()
+            local resumed = ex.decision_id
+            finish(hctx(ability))
+            ex:tick_deferred()
+            if ends_turn then
+                check(not resumed and not ex.decision_id, "U5d: late end cannot reopen a turn-ending card")
+                u_reg[states_cfg.select_trick_card .. ":K2_OnEndAbility"].pre(hctx(ability))
+                check(not ex.trick_movie and not ex.decision_id, "U5d: native handoff retires the movie")
+            else
+                check(resumed and resumed ~= old_id and ex.decision_id == resumed and ex.phase == "player_turn"
+                    and not ex.trick_movie and not ex.skill_screen, "U5d: late completion resumes exactly once")
+            end
+        end
+
         os.clock, _G.FindAllOf = orig_clock, orig_find_all
     end
 
