@@ -1371,7 +1371,9 @@ function()
             decoded = 1920
             tick(0.1)
             A(host.vis == 0 and ui:is_any_modal_open(), "decoded frame opens the movie")
-            tick(4.8)
+            tick(5.8)
+            A(#calls == 0 and ui._locks.kiss, "v4 close-up must not start settlement too early")
+            tick(0.4)
             A(#calls == 1 and calls[1] and ui._locks.kiss, "native result begins under the outgoing movie")
             media_playing = false
             tick(0.1)

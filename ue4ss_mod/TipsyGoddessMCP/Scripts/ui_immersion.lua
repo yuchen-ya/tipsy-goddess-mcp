@@ -6171,6 +6171,9 @@ local function make_movie_surface(host)
         texture.NewStyleOutput = true
     end)
     local ok_mp = safe_call(texture, "SetMediaPlayer", player)
+    -- Keep the transient player reachable by Unreal GC through the image's
+    -- texture. SetMediaPlayer alone can leave only the runtime weak reference.
+    if ok_mp then texture.MediaPlayer = player end
     local ok_ur = safe_call(texture, "UpdateResource")
     if not (ok and ok_mp and ok_ur) then
         safe_call(player, "Close")
@@ -6555,6 +6558,8 @@ function ui_immersion:tick_directive_movie(now)
     local player = movie.player
     -- Always validate player, host, and media texture BEFORE intro or playback calls!
     if not is_valid(movie.host) or not is_valid(player) or not is_valid(movie.texture) then
+        self:log(string.format("%s: media validity host=%s player=%s texture=%s", movie.name,
+            tostring(is_valid(movie.host)), tostring(is_valid(player)), tostring(is_valid(movie.texture))))
         self:finish_directive_movie(now, "media widgets lost")
         return
     end
@@ -6625,6 +6630,7 @@ function ui_immersion:tick_directive_movie(now)
             if (tonumber(tex_w) or 0) > 2 then
                 movie.visible = true
                 movie.revealed = now
+                movie.active_time = 0
                 safe_call(movie.host, "SetVisibility", 0)
                 if is_valid(movie.frame) then safe_call(movie.frame, "Play FadeIn") end
                 self:log(movie.name .. ": playing " .. tostring(tex_w))
@@ -6644,9 +6650,9 @@ function ui_immersion:tick_directive_movie(now)
     if self._kiss_done then
         -- Only the picture fades in. Keep the black backing opaque through decoder startup.
         safe_call(movie.image, "SetRenderOpacity", ease_in_out(t / 0.34))
-        -- The native turn-end event and camera move take about 1.9 seconds.
-        -- Start them under the outgoing close-up, before the clip fades out.
-        if t >= 4.64 then self:begin_kiss_result(movie) end
+        -- Leave the native camera its ~1.9 s lead without letting settlement
+        -- remove the overlay during v4's fade. Paused/buffering time doesn't count.
+        if movie.active_time >= 6.05 then self:begin_kiss_result(movie) end
     else
         -- The native hand recedes under a brief dip to black. Reveal the framed artwork,
         -- then let the last camera pull-back flow into the untouched final frame.
